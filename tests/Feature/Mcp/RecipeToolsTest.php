@@ -348,3 +348,22 @@ it('asks before saving a recipe that needs equipment the kitchen has only under 
         ->assertOk()
         ->assertStructuredContent(fn (AssertableJson $json) => $json->where('equipment_not_in_kitchen', ['Skillet', 'Molcajete'])->etc());
 });
+
+it('saves what a recipe does ahead and gives it back in the shape it takes', function () {
+    MitchenServer::actingAs($this->cook)
+        ->tool(AddRecipeTool::class, sentRecipe(['prep_ahead' => [
+            ['task' => ' Rest the dough ', 'days_before' => 0],
+            ['task' => 'Soak the corn', 'days_before' => 2],
+        ]]))
+        ->assertOk();
+
+    MitchenServer::actingAs($this->cook)
+        ->tool(GetRecipe::class, ['name' => 'Corn tortillas'])
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->where('prep_ahead', [
+                ['task' => 'Soak the corn', 'days_before' => 2],
+                ['task' => 'Rest the dough', 'days_before' => 0],
+            ])
+            ->etc());
+});

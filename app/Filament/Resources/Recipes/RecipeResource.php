@@ -74,6 +74,8 @@ class RecipeResource extends Resource
 
     private const string SUBSTITUTES_DESCRIPTION = 'What to use when you\'re out of an ingredient: no buttermilk, use milk and lemon juice.';
 
+    private const string PREP_AHEAD_DESCRIPTION = 'What has to be started before the day you make it: brine the chicken, soak the beans, start the slow cooker that morning. The meal plan shows each on the right day. Thawing and shopping aren\'t needed here: the plan works those out from your kitchen.';
+
     public static function form(Schema $schema): Schema
     {
         return $schema
@@ -106,8 +108,11 @@ class RecipeResource extends Resource
                     ]),
                 Section::make('Steps')
                     ->schema([self::stepsRepeater()]),
+                Section::make('Ahead of time')
+                    ->description(self::PREP_AHEAD_DESCRIPTION)
+                    ->schema([self::prepAheadRepeater()]),
                 Section::make('Version')
-                    ->description(fn (?Recipe $record): string => 'This is version '.$record?->version.'. Saving a change to the ingredients, substitutes, variants, equipment, steps or servings makes version '.($record?->version + 1).' and keeps this one in the history.')
+                    ->description(fn (?Recipe $record): string => 'This is version '.$record?->version.'. Saving a change to the ingredients, substitutes, variants, equipment, steps, what\'s done ahead or servings makes version '.($record?->version + 1).' and keeps this one in the history.')
                     ->schema([
                         Toggle::make('new_version')
                             ->label('Keep this version in the history')
@@ -367,6 +372,37 @@ class RecipeResource extends Resource
             ->addActionLabel('Add a step');
     }
 
+    /**
+     * What to do before the day it's made, kept on the recipe as a list of tasks and days before.
+     */
+    private static function prepAheadRepeater(): Repeater
+    {
+        return Repeater::make('prep_ahead')
+            ->hiddenLabel()
+            ->table([
+                TableColumn::make('What to do')->markAsRequired(),
+                TableColumn::make('When')->width('14rem'),
+            ])
+            ->compact()
+            ->reorderable(false)
+            ->defaultItems(0)
+            ->addActionLabel('Add something to do ahead')
+            ->schema([
+                TextInput::make('task')
+                    ->required()
+                    ->maxLength(1_000)
+                    ->placeholder('Brine the chicken'),
+                TextInput::make('days_before')
+                    ->integer()
+                    ->minValue(0)
+                    ->maxValue(Recipe::MAX_DAYS_BEFORE)
+                    ->default(1)
+                    ->required()
+                    ->suffix('days before')
+                    ->belowContent('0 is earlier that day'),
+            ]);
+    }
+
     public static function infolist(Schema $schema): Schema
     {
         return $schema
@@ -425,6 +461,14 @@ class RecipeResource extends Resource
                     ->columnSpan(['lg' => 1]),
                 Section::make('Steps')
                     ->schema([
+                        TextEntry::make('prep_ahead')
+                            ->label('Ahead of time')
+                            ->state(fn (Recipe $record): array => array_map(
+                                fn (array $step): string => Recipe::daysBeforeLabel($step['days_before']).': '.$step['task'],
+                                $record->prepAhead(),
+                            ))
+                            ->listWithLineBreaks()
+                            ->visible(fn (Recipe $record): bool => $record->prepAhead() !== []),
                         TextEntry::make('steps')
                             ->hiddenLabel()
                             ->state(fn (Recipe $record): array => collect($record->steps ?? [])

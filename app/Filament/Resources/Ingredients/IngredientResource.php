@@ -43,7 +43,7 @@ class IngredientResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     protected static ?string $recordTitleAttribute = 'name';
 
@@ -123,6 +123,20 @@ class IngredientResource extends Resource
                 ->helperText('The months it\'s in the stores. Out of season, recipes that need it are suggested as Plan ahead.')
                 ->visible(fn (Get $get): bool => self::sourcing($get) === Sourcing::Seasonal)
                 ->columnSpanFull(),
+            TextInput::make('thaw_days')
+                ->label('Out of the freezer')
+                ->integer()
+                ->minValue(0)
+                ->maxValue(14)
+                ->suffix('days ahead')
+                ->helperText('When all you have is frozen, a planned meal says to take it out this far ahead. Blank is a day ahead for meat and seafood and never for anything else. 0 if you cook it from frozen.'),
+            TextInput::make('ripen_days')
+                ->label('Ripens in')
+                ->integer()
+                ->minValue(0)
+                ->maxValue(30)
+                ->suffix('days')
+                ->helperText('For something bought unripe, like avocados. When it\'s out, a planned meal says when to buy it by.'),
             Textarea::make('notes')
                 ->rows(2)
                 ->columnSpanFull(),

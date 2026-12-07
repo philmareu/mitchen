@@ -4,10 +4,13 @@ namespace App\Actions;
 
 use App\Enums\IngredientCategory;
 use App\Models\Ingredient;
+use App\Models\MealPlanEntry;
 use App\Models\Recipe;
 use App\Models\RecipeIngredient;
 use App\Models\RecipeVariant;
 use App\Models\ShoppingListItem;
+use App\Support\Quantity;
+use Illuminate\Support\Collection;
 
 class AddToShoppingList
 {
@@ -57,6 +60,73 @@ class AddToShoppingList
             ->map(fn (RecipeIngredient $line): string => $this->handle($line->ingredient ?? $line->name, $line->measuredQuantity($scale)?->format())->name)
             ->values()
             ->all();
+    }
+
+    /**
+     * What the planned meals still to be made are missing that isn't on the shopping list
+     * (RecipeShortfall::toBuy()), one row per ingredient: the meals it's for and how much they
+     * call for together, when every amount can be read and added up.
+     *
+     * @param  iterable<MealPlanEntry>  $entries  Loaded with MealPlanEntry::KITCHEN.
+     * @return Collection<string, array{key: string, name: string, item: Ingredient|string, quantity: string|null, for: non-empty-list<string>}>
+     */
+    public function planNeeds(iterable $entries): Collection
+    {
+        $needs = [];
+
+        foreach ($entries as $entry) {
+            if (! $entry->isToMake()) {
+                continue;
+            }
+
+            foreach ($entry->shortfall()?->toBuy() ?? [] as $line) {
+                $key = (string) ($line->ingredient_id ?? mb_strtolower($line->name));
+
+                $needs[$key] ??= ['key' => $key, 'name' => $line->name, 'item' => $line->ingredient ?? $line->name, 'amounts' => [], 'for' => []];
+                $needs[$key]['amounts'][] = $line->measuredQuantity($entry->scale);
+                $needs[$key]['for'][] = $entry->title().' ('.$entry->slot().')';
+            }
+        }
+
+        return collect($needs)->map(fn (array $need): array => [
+            'key' => $need['key'],
+            'name' => $need['name'],
+            'item' => $need['item'],
+            'quantity' => $this->total($need['amounts'])?->format(),
+            'for' => array_values(array_unique($need['for'])),
+        ]);
+    }
+
+    /**
+     * Add what the planned meals are missing (planNeeds()), all of it or only some.
+     *
+     * @param  iterable<MealPlanEntry>  $entries
+     * @param  list<string>|null  $only  Keys of planNeeds() to add; null for all.
+     * @return list<string> The names added.
+     */
+    public function fromPlan(iterable $entries, ?array $only = null): array
+    {
+        return $this->planNeeds($entries)
+            ->filter(fn (array $need): bool => $only === null || in_array($need['key'], $only, true))
+            ->map(fn (array $need): string => $this->handle($need['item'], $need['quantity'])->name)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Amounts added up; null when one of them isn't an amount or they don't convert.
+     *
+     * @param  list<Quantity|null>  $amounts
+     */
+    private function total(array $amounts): ?Quantity
+    {
+        $total = array_shift($amounts);
+
+        foreach ($amounts as $amount) {
+            $total = $amount === null ? null : $total?->plus($amount);
+        }
+
+        return $total;
     }
 
     /**

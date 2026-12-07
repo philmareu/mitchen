@@ -35,9 +35,13 @@ use InvalidArgumentException;
  * Some take planning to get more of (Sourcing): hard to find, seasonal (in the stores the
  * months in `season`) or made ahead, with `lead_days` for how long that takes.
  *
+ * For a planned meal, `thaw_days` is how far ahead it comes out of the freezer (meat and seafood
+ * a day ahead unless set; 0 for something cooked from frozen) and `ripen_days` how long it takes
+ * to ripen once bought (avocados), so the plan says when to buy it by.
+ *
  * @property list<int>|null $season
  */
-#[Fillable(['name', 'category', 'is_core', 'always_on_hand', 'sourcing', 'lead_days', 'season', 'restock_point', 'stock_target', 'notes'])]
+#[Fillable(['name', 'category', 'is_core', 'always_on_hand', 'sourcing', 'lead_days', 'season', 'thaw_days', 'ripen_days', 'restock_point', 'stock_target', 'notes'])]
 #[UseEloquentBuilder(IngredientBuilder::class)]
 class Ingredient extends Model
 {
@@ -81,6 +85,8 @@ class Ingredient extends Model
             'always_on_hand' => 'boolean',
             'sourcing' => Sourcing::class,
             'lead_days' => 'integer',
+            'thaw_days' => 'integer',
+            'ripen_days' => 'integer',
             'restock_amount' => 'float',
             'restock_unit' => Unit::class,
             'restock_level' => StockLevel::class,
@@ -196,6 +202,17 @@ class Ingredient extends Model
             Sourcing::Seasonal => ! $this->isInSeason($on),
             default => true,
         };
+    }
+
+    /**
+     * How many days before a meal it comes out of the freezer: what's set for it, else a day
+     * for meat and seafood. Null when it doesn't need thawing (set to 0, or any other aisle).
+     */
+    public function thawDays(): ?int
+    {
+        $days = $this->thaw_days ?? ($this->category === IngredientCategory::MeatAndSeafood ? 1 : 0);
+
+        return $days > 0 ? $days : null;
     }
 
     /**

@@ -14,7 +14,7 @@ use App\Models\ShoppingListItem;
 trait PresentsKitchen
 {
     /**
-     * @return array{name: string, category: string|null, core: bool, always_on_hand: bool, restock_point: string|null, stock_target: string|null, needs_restock: bool, lead_time: string|null, on_hand: list<array<string, mixed>>}
+     * @return array{name: string, category: string|null, core: bool, always_on_hand: bool, restock_point: string|null, stock_target: string|null, needs_restock: bool, lead_time: string|null, thaw_days: int|null, ripen_days: int|null, on_hand: list<array<string, mixed>>}
      */
     protected function presentIngredient(Ingredient $ingredient): array
     {
@@ -27,6 +27,8 @@ trait PresentsKitchen
             'stock_target' => $ingredient->is_core ? ($ingredient->stock_target->format() ?: null) : null,
             'needs_restock' => $ingredient->needsRestocking(),
             'lead_time' => $ingredient->leadTime(),
+            'thaw_days' => $ingredient->thawDays(),
+            'ripen_days' => $ingredient->ripen_days ?: null,
             'on_hand' => $ingredient->inventoryItems->map($this->presentItem(...))->values()->all(),
         ];
     }

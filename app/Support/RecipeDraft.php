@@ -20,6 +20,7 @@ final readonly class RecipeDraft
      * @param  list<string>  $steps
      * @param  list<Diet>  $diets
      * @param  list<string>  $tags
+     * @param  list<array{task: string, days_before: int}>  $prepAhead  What to do before the day it's made.
      */
     public function __construct(
         public string $name,
@@ -36,6 +37,7 @@ final readonly class RecipeDraft
         public ?Protein $protein = null,
         public array $diets = [],
         public array $tags = [],
+        public array $prepAhead = [],
     ) {}
 
     /**
@@ -55,6 +57,7 @@ final readonly class RecipeDraft
             'tags' => $this->tags,
             'servings' => $this->servings,
             'steps' => $this->steps,
+            'prep_ahead' => $this->prepAhead,
             'notes' => $this->notes,
         ];
     }

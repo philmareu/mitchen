@@ -2,12 +2,14 @@
 
 namespace App\Support;
 
+use App\Models\Recipe;
 use Illuminate\Support\Str;
 
 /**
  * What changed between two versions of a recipe (Recipe::snapshot()), in plain words:
  * "Kosher salt: 1 tsp → 1½ tsp", "Added Black pepper (½ tsp)", "Changed step 2: …".
- * Ingredients and equipment are matched by name, ignoring case and order; steps in order.
+ * Ingredients and equipment are matched by name, ignoring case and order; steps in order;
+ * what's done ahead by the task's words.
  */
 final class RecipeChanges
 {
@@ -25,6 +27,7 @@ final class RecipeChanges
             ...self::variants(self::rows($before['variants'] ?? []), self::rows($after['variants'] ?? [])),
             ...self::equipment(self::texts($before['equipment'] ?? []), self::texts($after['equipment'] ?? [])),
             ...self::steps(self::texts($before['steps'] ?? []), self::texts($after['steps'] ?? [])),
+            ...self::prepAhead(self::rows($before['prep_ahead'] ?? []), self::rows($after['prep_ahead'] ?? [])),
         ];
     }
 
@@ -239,6 +242,43 @@ final class RecipeChanges
             foreach (array_slice($removed, count($added)) as $step) {
                 $changes[] = 'Removed step '.($step + 1).': '.Str::limit($before[$step], 80);
             }
+        }
+
+        return $changes;
+    }
+
+    /**
+     * What's done ahead is matched by the task's words: a task done on another day is a
+     * change, a reworded one is removed and added.
+     *
+     * @param  list<array<string, mixed>>  $before
+     * @param  list<array<string, mixed>>  $after
+     * @return list<string>
+     */
+    private static function prepAhead(array $before, array $after): array
+    {
+        $keyed = fn (array $steps): array => collect($steps)
+            ->mapWithKeys(fn (array $step): array => [mb_strtolower(trim((string) ($step['task'] ?? ''))) => $step])
+            ->all();
+        $when = fn (array $step): string => lcfirst(Recipe::daysBeforeLabel((int) ($step['days_before'] ?? 0)));
+        $task = fn (array $step): string => Str::limit(trim((string) ($step['task'] ?? '')), 80);
+
+        $before = $keyed($before);
+        $after = $keyed($after);
+        $changes = [];
+
+        foreach ($after as $key => $step) {
+            $old = $before[$key] ?? null;
+
+            if ($old === null) {
+                $changes[] = 'Added ahead of time: '.$task($step).' ('.$when($step).')';
+            } elseif ($when($old) !== $when($step)) {
+                $changes[] = 'Ahead of time, '.$task($step).': '.$when($old).' → '.$when($step);
+            }
+        }
+
+        foreach (array_diff_key($before, $after) as $step) {
+            $changes[] = 'Removed ahead of time: '.$task($step);
         }
 
         return $changes;

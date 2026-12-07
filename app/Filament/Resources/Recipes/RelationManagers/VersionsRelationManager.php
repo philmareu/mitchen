@@ -121,6 +121,13 @@ class VersionsRelationManager extends RelationManager
                     ->all())
                 ->listWithLineBreaks()
                 ->placeholder('None'),
+            TextEntry::make('prep_ahead')
+                ->label('Ahead of time')
+                ->state(fn (RecipeVersion $record): array => collect($record->previous['prep_ahead'] ?? [])
+                    ->map(fn (array $step): string => Recipe::daysBeforeLabel($step['days_before']).': '.$step['task'])
+                    ->all())
+                ->listWithLineBreaks()
+                ->hidden(fn (RecipeVersion $record): bool => blank($record->previous['prep_ahead'] ?? [])),
         ];
     }
 }

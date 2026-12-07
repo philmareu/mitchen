@@ -6,7 +6,7 @@
 
 Mitchen keeps track of your ingredients and how much of each you have, without making you weigh anything. Type `half a jar`, `2 lb`, `a couple cans` or just `low`, and it understands. It knows which ingredients are staples you always keep on hand, so it can tell you what to restock, keep a shopping list, and remind you what to use before it goes off.
 
-Your recipes live alongside it, so each one shows what's on hand, what's missing and what to buy. Mitchen has no AI of its own: connect Claude to it and you have an assistant that cooks with the ingredients and equipment you actually have. Meal planning is next.
+Your recipes live alongside it, so each one shows what's on hand, what's missing and what to buy. Mitchen has no AI of its own: connect Claude to it and you have an assistant that cooks with the ingredients and equipment you actually have. A loose meal plan shows which meals are settled and which are still open, and what to do ahead of each: what to take out of the freezer, buy early or start the day before.
 
 You run Mitchen yourself, and your kitchen is stored only on your server. It makes no AI calls and needs no API key. Built with [Laravel](https://laravel.com) and [Filament](https://filamentphp.com).
 
@@ -44,6 +44,8 @@ Mitchen is a personal project. I built it for my own kitchen, I use it every day
 - **Recipes.** Type one in with its ingredients, equipment and steps, and keep a photo of the original card with it. Each ingredient links to the one you keep by name, and anything new is added to your ingredients.
 - **What's in the kitchen for each recipe.** Every ingredient shows *on hand*, *running low* or *out*, and where it is (`2 lb · Fridge`); every piece of equipment, whether you have it. Put what's missing on the shopping list in one click, with the amounts the recipe calls for. Water and ice count as always on hand.
 - **What to cook.** Recipes sorted by how close you are to making them: *ready to cook*, *a quick shop* (up to three things), *a bigger shop*, *plan ahead* or *needs equipment*, with what's missing. Mark an ingredient as hard to find, seasonal (with its months) or homemade with how long a batch takes, and recipes that need it are planned for rather than ruled out: "Plan ahead: Pickled red onions (make ahead, about 3 days)". If a variant gets you closer (no cilantro), it says so. Avocados bought hard can be marked as ripening until a date, so guacamole waits for them instead of sending you to the store. Filter by cuisine, course, main protein, diet or your own tags: something Italian, a side, a vegetarian main. The dashboard suggests what's ready or close, made longest ago first, and puts what to buy on the shopping list in one click.
+- **Meal plan.** A week at a glance: every day has its breakfast, lunch and dinner, either planned or plainly open. It's an outline, not a schedule: plan a recipe (as one of its variants, halved or doubled), just write `Leftovers` or `Out for pizza`, or leave a meal open and wing it. Each planned recipe says how close you are to making it, and everything the week is missing goes on the shopping list in one go, adding up what two recipes both need.
+- **Prep, on the day to do it.** Picking a meal shows the work it needs. Next to each day is what to do that day for the meals coming up: take the chicken out of the freezer the day before (a turkey three days before, if you say so), buy the avocados early enough to ripen, make the pickled onions that take three days, and whatever the recipe itself says to start ahead (brine the chops the night before, get the slow cooker going that morning). Tick one off and the kitchen follows: the chicken moves to the fridge. Anything that can't be ready in time is flagged.
 - **Scale a recipe.** Halve or double it, and the amounts Mitchen can read are scaled (`1½ cups` becomes `¾ cup`); `a pinch` stays a pinch.
 - **Recipes that get better.** Press *Made it* to log a batch: how it turned out and what to change next time, even days later (pickles taste right on day three). The notes wait on the recipe until you work them in, by hand or by asking Claude ("more salt, less vinegar" becomes `1½ tsp` salt and `¾ cup` vinegar, shown to you before it's saved). Every change keeps the old version, with what changed.
 - **Substitutes and variants.** A substitute stands in for one ingredient when you're out (no buttermilk: milk and lemon juice), so the recipe still counts as ready to cook. A variant is a way of making it you pick up front (mild or hot salsa, blueberry pancakes), and the ingredients and shopping list follow it.
@@ -105,7 +107,7 @@ To add a login for someone else later, run `php artisan make:filament-user`. Eve
 
 ## Connecting Claude
 
-Mitchen serves an MCP server at `/mcp`. Its tools read the kitchen (what's on hand, the restock and use-soon lists, the shopping list, recipes by how close you are to making them, equipment) and update it (bought, used up, how much is left, the shopping list, how much of a staple to keep, new recipes, the cook log, revisions from your notes, previewed before they're saved, and equipment you forgot to list, so recipes that need it count it as there), using the same actions as the app. Claude does the understanding on its side: Mitchen has no API key and makes no AI calls of its own.
+Mitchen serves an MCP server at `/mcp`. Its tools read the kitchen (what's on hand, the restock and use-soon lists, the shopping list, recipes by how close you are to making them, equipment, the meal plan with its prep) and update it (planned meals, bought, used up, how much is left, the shopping list, how much of a staple to keep, new recipes, the cook log, revisions from your notes, previewed before they're saved, and equipment you forgot to list, so recipes that need it count it as there), using the same actions as the app. Claude does the understanding on its side: Mitchen has no API key and makes no AI calls of its own.
 
 The shopping list comes with a link into each store's online shop for everything on it, so a Claude that can use your browser can fill the cart there and read it back to you. Checking out stays with you.
 
@@ -365,7 +367,8 @@ Where things live:
 - [x] Equipment, with photos of your own pieces
 - [x] Restock points and a shopping list built from the restock list
 - [x] Stock targets: how much of a staple to keep, so the restock list says how much to buy
-- [ ] Meal planning, adding to the shopping list from the plan
+- [x] Meal planning: a week's outline of planned and open meals, what to do ahead of each and when, and adding to the shopping list from the plan
+- [ ] A rotation of regular meals, and budget and time when choosing what to cook
 - [x] Stores and purchase history with prices
 - [x] Links from the shopping list into a store's online shop, to order for delivery or pickup
 - [ ] Filling a store's cart from the shopping list, and a nudge to order before the kitchen runs out
