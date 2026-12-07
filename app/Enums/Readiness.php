@@ -11,7 +11,7 @@ use Filament\Support\Icons\Heroicon;
 /**
  * How close the kitchen is to making a recipe, closest first: everything's here, a few things
  * from any store, a bigger shop, something that takes planning to get (hard to find, out of
- * season or made ahead), or equipment the kitchen hasn't got.
+ * season or homemade), or equipment the kitchen hasn't got.
  */
 enum Readiness: string implements HasColor, HasIcon, HasLabel
 {

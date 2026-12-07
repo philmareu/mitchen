@@ -45,12 +45,12 @@ class IngredientFactory extends Factory
     }
 
     /**
-     * Homemade: a batch takes this many days.
+     * Made by the cook, and ready this many days after it's made (none = right away).
      */
-    public function makeAhead(?int $days = null): static
+    public function homemade(?int $days = null): static
     {
         return $this->state(fn (array $attributes) => [
-            'sourcing' => Sourcing::MakeAhead,
+            'sourcing' => Sourcing::Homemade,
             'lead_days' => $days,
         ]);
     }

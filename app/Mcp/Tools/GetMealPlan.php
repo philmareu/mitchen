@@ -21,7 +21,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[Description(<<<'TEXT'
     The meal plan for a run of days (a week from today unless you say): each day's breakfast, lunch and dinner with what's planned, a recipe or just words ("Leftovers"), and which of the three are still open (open). It's an outline, not a schedule: an open meal is fine. other is anything else planned that day (a snack, a batch of pickles).
 
-    Each planned recipe says how close the kitchen is to making it (readiness, missing). prep is the work the planned meals need ahead of time and the day to do it (on): thaw (take it out of the freezer), buy or make (something that takes days to get, make or ripen), ripen (wait on what's ripening) and do_ahead (the recipe's own tasks: brine, marinate). overdue ones should have been done before today; problem says when it can't be ready in time. to_buy is what the planned meals are missing that isn't on the shopping list yet (add-to-shopping-list).
+    Each planned recipe says how close the kitchen is to making it (readiness, missing). prep is the work the planned meals need ahead of time and the day to do it (on): thaw (take it out of the freezer), buy (something that takes days to get or ripen), make (a batch of something homemade the meal is out of, with the recipe_id and variant to make it from: planning that batch in time with plan-meals, meal other, takes the task's place), ripen (wait on what's ripening) and do_ahead (the recipe's own tasks: brine, marinate). overdue ones should have been done before today; problem says when it can't be ready in time. to_buy is what the planned meals are missing that isn't on the shopping list yet (add-to-shopping-list).
     TEXT)]
 #[IsReadOnly]
 class GetMealPlan extends Tool

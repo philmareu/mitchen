@@ -19,7 +19,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-#[Description('The cook\'s recipes by how close the kitchen is to making them, closest first: ready (everything\'s here), quick_shop (up to 3 things from any store), big_shop, plan_ahead (something hard to find, out of season or made ahead) or needs_equipment. Each says what\'s missing, what of that isn\'t on the shopping list yet (to_buy), the variant that gets closest when that isn\'t the recipe as written (made_as), and when it was last made. Within a group, never made and longest ago come first. Each also has its cuisine, course, main protein, diets and tags; filter by any of them ("something Italian I can make tonight": cuisine Italian, readiness ready). cuisines and tags list every one in use, for spelling new recipes the same way.')]
+#[Description('The cook\'s recipes by how close the kitchen is to making them, closest first: ready (everything\'s here), quick_shop (up to 3 things from any store), big_shop, plan_ahead (something hard to find, out of season or homemade) or needs_equipment. Each says what\'s missing, what of that isn\'t on the shopping list yet (to_buy), the variant that gets closest when that isn\'t the recipe as written (made_as), and when it was last made. Within a group, never made and longest ago come first. Each also has its cuisine, course, main protein, diets and tags; filter by any of them ("something Italian I can make tonight": cuisine Italian, readiness ready). cuisines and tags list every one in use, for spelling new recipes the same way.')]
 #[IsReadOnly]
 class WhatToCook extends Tool
 {

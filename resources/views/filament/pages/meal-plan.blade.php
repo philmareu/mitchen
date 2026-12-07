@@ -2,6 +2,7 @@
     use App\Enums\Meal;
     use App\Enums\PrepKind;
     use App\Filament\Pages\MealPlan;
+    use App\Filament\Resources\Recipes\RecipeResource;
     use Filament\Support\Icons\Heroicon;
 @endphp
 
@@ -264,6 +265,26 @@
                                     <div class="mitchen-plan-danger">{{ $task->problem }}</div>
                                 @elseif ($task->isOverdue())
                                     <div class="mitchen-plan-danger">Was for {{ mb_strtolower(MealPlan::dayLabel($task->due)) }}</div>
+                                @endif
+
+                                @if ($task->kind === PrepKind::Make && $task->ingredient?->madeFrom !== null)
+                                    <div class="mitchen-plan-links">
+                                        <x-filament::link
+                                            size="sm"
+                                            color="gray"
+                                            :href="RecipeResource::getUrl('view', ['record' => $task->ingredient->madeFrom])"
+                                        >
+                                            Recipe
+                                        </x-filament::link>
+
+                                        <x-filament::link
+                                            tag="button"
+                                            size="sm"
+                                            wire:click="mountAction('plan', { date: '{{ $task->on()->toDateString() }}', meal: '{{ Meal::Other->value }}', makes: {{ $task->ingredient->id }} })"
+                                        >
+                                            Plan a batch
+                                        </x-filament::link>
+                                    </div>
                                 @endif
 
                                 @if ($task->canBeTicked())

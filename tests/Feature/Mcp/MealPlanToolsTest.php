@@ -81,6 +81,8 @@ it('gives the days with what\'s planned and what\'s open, the prep and what to b
                 ->where('detail', '2 lb in the freezer')
                 ->where('problem', null)
                 ->where('done', false)
+                ->where('recipe_id', null)
+                ->where('variant', null)
                 ->where('for', ['entry_id' => $entry->id, 'name' => 'Coconut curry', 'date' => '2026-12-09', 'meal' => 'dinner']))
             ->where('prep.1.on', '2026-12-09')
             ->where('prep.1.kind', 'do_ahead')

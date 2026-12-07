@@ -49,7 +49,8 @@ use RuntimeException;
  * some equipment (without photos), a few ingredients that take planning to get, and
  * recipes at every stage from ready to cook to needing equipment: one with a
  * substitute and a variant, one with variants, and one with a cook log and a second
- * version.
+ * version, which is also the recipe a homemade staple is made from (pickled red
+ * onions: on the restock list to make, not to buy).
  */
 class DemoKitchenSeeder extends Seeder
 {
@@ -168,8 +169,8 @@ class DemoKitchenSeeder extends Seeder
 
     /**
      * A week's outline with gaps in it: a few dinners, one breakfast and a lunch of leftovers.
-     * The curry's chicken and the stew's beef are in the freezer, the tacos want pickled onions
-     * made days ahead, and the stew has a task of its own, so there's prep to do.
+     * The curry's chicken and the stew's beef are in the freezer, the tacos want a batch of
+     * pickled onions made days ahead, and the stew has a task of its own, so there's prep to do.
      */
     private function mealPlan(): void
     {
@@ -193,7 +194,7 @@ class DemoKitchenSeeder extends Seeder
         // [name, category, sourcing, lead days, months in season]
         $ingredients = [
             ['Gochujang', Category::OilsAndCondiments, Sourcing::HardToFind, 5, null],
-            ['Pickled red onions', Category::CannedAndJarred, Sourcing::MakeAhead, 3, null],
+            ['Pickled red onions', Category::CannedAndJarred, Sourcing::Homemade, 3, null],
             ['Blueberries', Category::Produce, Sourcing::Seasonal, null, [6, 7, 8]],
         ];
 
@@ -447,6 +448,18 @@ class DemoKitchenSeeder extends Seeder
             'thoughts' => 'Much better. Gone in a week.',
             'next_time' => 'Try a few black peppercorns in the jar.',
         ]);
+
+        // A staple the cook makes from this recipe, a pint at a time: the jar in the fridge is
+        // empty, so it's on the restock list to make.
+        $onions = Ingredient::query()->named('Pickled red onions')->firstOrFail();
+
+        $onions->update([
+            'is_core' => true,
+            'made_from_recipe_id' => $recipe->id,
+            'batch' => '1 pint',
+        ]);
+
+        $onions->inventoryItems()->firstOrCreate(['location' => Location::Fridge], ['quantity' => 'out']);
     }
 
     /**

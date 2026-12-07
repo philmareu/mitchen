@@ -130,7 +130,8 @@ class AddToShoppingList
     }
 
     /**
-     * Add every ingredient on the restock list that isn't on the shopping list yet.
+     * Add every ingredient on the restock list that isn't on the shopping list yet. Not the ones
+     * the cook makes: restocking those is making a batch.
      *
      * @return list<string> The names added.
      */
@@ -138,6 +139,7 @@ class AddToShoppingList
     {
         return Ingredient::query()
             ->needsRestock()
+            ->storeBought()
             ->notOnShoppingList()
             ->with('inventoryItems')
             ->orderBy('name')

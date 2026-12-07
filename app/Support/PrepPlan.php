@@ -6,6 +6,7 @@ use App\Enums\PrepKind;
 use App\Enums\Sourcing;
 use App\Enums\StockLevel;
 use App\Enums\StorageLocation;
+use App\Models\Builders\MealPlanEntryBuilder;
 use App\Models\Ingredient;
 use App\Models\InventoryItem;
 use App\Models\MealPlanEntry;
@@ -19,7 +20,8 @@ use Illuminate\Support\Collection;
  *
  * - an ingredient that's only in the freezer comes out ahead (Ingredient::thawDays());
  * - one that's still ripening has to be ready in time;
- * - one that's out and made ahead, hard to find or slow to ripen has to be started or bought early enough;
+ * - one that's out and homemade, hard to find or slow to ripen has to be made or bought early enough
+ *   (a batch already on the plan in time covers the making);
  * - what the recipe says to do ahead (Recipe::prepAhead()).
  *
  * Plain shopping isn't a task: the entry says what it's missing (MealPlanEntry::shortfall()).
@@ -150,14 +152,7 @@ final class PrepPlan
         $detail = fn (?string ...$parts): ?string => ucfirst(collect($parts)->filter()->join(', ')) ?: null;
 
         return match (true) {
-            $ingredient->sourcing === Sourcing::MakeAhead => new PrepTask(
-                kind: PrepKind::Make,
-                entry: $entry,
-                due: $day($ingredient->lead_days ?? 1),
-                task: "Make {$line->name}",
-                detail: $ingredient->lead_days ? 'Takes about '.Ingredient::formatDays($ingredient->lead_days) : null,
-                ingredient: $ingredient,
-            ),
+            $ingredient->isHomemade() => self::making($entry, $line, $ingredient),
             $ingredient->sourcing === Sourcing::HardToFind => new PrepTask(
                 kind: PrepKind::Buy,
                 entry: $entry,
@@ -185,6 +180,58 @@ final class PrepPlan
             ),
             default => null,
         };
+    }
+
+    /**
+     * Making a batch of something homemade the meal is out of, early enough to be ready: on the
+     * day, or `lead_days` before when it has to sit. A batch already planned in time is the task
+     * (it shows on its own day), so there's none here; one planned too late is a problem.
+     */
+    private static function making(MealPlanEntry $entry, RecipeIngredient $line, Ingredient $ingredient): ?PrepTask
+    {
+        $sits = (int) $ingredient->lead_days;
+        $batch = self::plannedBatch($entry, $ingredient);
+        $ready = $batch?->planned_on->copy()->addDays($sits);
+
+        if ($ready !== null && ! $ready->isAfter($entry->planned_on)) {
+            return null;
+        }
+
+        $missing = $ingredient->makingShortfall()?->describe();
+
+        return new PrepTask(
+            kind: PrepKind::Make,
+            entry: $entry,
+            due: $entry->planned_on->copy()->subDays($sits),
+            task: "Make {$line->name}",
+            detail: ucfirst(collect([
+                $sits > 0 ? 'takes about '.Ingredient::formatDays($sits) : null,
+                filled($missing) ? 'needs '.$missing : null,
+            ])->filter()->join(', ')) ?: null,
+            ingredient: $ingredient,
+            problem: $batch === null ? null : 'The batch planned for '.$batch->planned_on->format('D, M j').' won\'t be ready until '.$ready->format('D, M j'),
+        );
+    }
+
+    /**
+     * The first batch of a homemade ingredient on the plan, still to be made, on or before a
+     * meal's day: its recipe, made the way that makes this ingredient.
+     */
+    private static function plannedBatch(MealPlanEntry $entry, Ingredient $ingredient): ?MealPlanEntry
+    {
+        if ($ingredient->made_from_recipe_id === null) {
+            return null;
+        }
+
+        return MealPlanEntry::query()
+            ->toMake()
+            ->where('recipe_id', $ingredient->made_from_recipe_id)
+            ->when($entry->exists, fn (MealPlanEntryBuilder $query) => $query->whereKeyNot($entry->getKey()))
+            ->whereDate('planned_on', '<=', $entry->planned_on->toDateString())
+            ->with('recipe.variants', 'recipe.makes')
+            ->inOrder()
+            ->get()
+            ->first(fn (MealPlanEntry $batch): bool => (bool) $batch->recipe?->makesAs($batch->recipeVariant())?->is($ingredient));
     }
 
     /**

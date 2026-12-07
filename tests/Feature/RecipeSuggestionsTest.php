@@ -75,7 +75,7 @@ it('sorts recipes by how close the kitchen is to making them', function () {
 });
 
 it('says to plan ahead for what takes time to get, whatever else is missing', function () {
-    Ingredient::factory()->makeAhead(3)->create(['name' => 'Pickled red onions']);
+    Ingredient::factory()->homemade(3)->create(['name' => 'Pickled red onions']);
     Ingredient::factory()->hardToFind()->create(['name' => 'Gochugaru']);
     $tacos = suggestable('Fish tacos', ['Pickled red onions', 'Cod', 'Tortillas', 'Limes', 'Cabbage', 'Gochugaru']);
     ShoppingListItem::create(['name' => 'limes']);
@@ -85,7 +85,7 @@ it('says to plan ahead for what takes time to get, whatever else is missing', fu
     expect($shortfall)
         ->readiness()->toBe(Readiness::PlanAhead)
         ->leadDays()->toBe(3)
-        ->summary()->toBe('Pickled red onions (make ahead, about 3 days), Cod, Tortillas, Limes, Cabbage, Gochugaru (hard to find)')
+        ->summary()->toBe('Pickled red onions (homemade, about 3 days), Cod, Tortillas, Limes, Cabbage, Gochugaru (hard to find)')
         ->and($shortfall->needingLeadTime()->pluck('name')->all())->toBe(['Pickled red onions', 'Gochugaru'])
         ->and($shortfall->toBuy()->pluck('name')->all())->toBe(['Cod', 'Tortillas', 'Cabbage', 'Gochugaru']);
 
@@ -137,9 +137,9 @@ it('says what getting more of an ingredient takes', function (array $state, ?str
     'any store' => [['sourcing' => Sourcing::Grocery, 'lead_days' => 3], null],
     'hard to find' => [['sourcing' => Sourcing::HardToFind], 'hard to find'],
     'a day' => [['sourcing' => Sourcing::HardToFind, 'lead_days' => 1], 'hard to find, about a day'],
-    'days' => [['sourcing' => Sourcing::MakeAhead, 'lead_days' => 3], 'make ahead, about 3 days'],
-    'a week' => [['sourcing' => Sourcing::MakeAhead, 'lead_days' => 7], 'make ahead, about a week'],
-    'weeks' => [['sourcing' => Sourcing::MakeAhead, 'lead_days' => 21], 'make ahead, about 3 weeks'],
+    'days' => [['sourcing' => Sourcing::Homemade, 'lead_days' => 3], 'homemade, about 3 days'],
+    'a week' => [['sourcing' => Sourcing::Homemade, 'lead_days' => 7], 'homemade, about a week'],
+    'weeks' => [['sourcing' => Sourcing::Homemade, 'lead_days' => 21], 'homemade, about 3 weeks'],
     'a season, as the form sends it' => [['sourcing' => Sourcing::Seasonal, 'season' => ['10', '6', '7', '8']], 'in season Jun–Aug, Oct'],
     'over the new year' => [['sourcing' => Sourcing::Seasonal, 'season' => [1, 2, 12]], 'in season Dec–Feb'],
     'all year' => [['sourcing' => Sourcing::Seasonal, 'season' => range(1, 12)], 'in season all year'],
@@ -151,7 +151,7 @@ it('forgets the days and months that no longer apply', function () {
 
     expect($ingredient->fresh()->season)->toBe([6, 7]);
 
-    $ingredient->update(['sourcing' => Sourcing::MakeAhead, 'lead_days' => 3]);
+    $ingredient->update(['sourcing' => Sourcing::Homemade, 'lead_days' => 3]);
 
     expect($ingredient->fresh())->season->toBeNull()->lead_days->toBe(3);
 

@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools\Concerns;
 
+use App\Enums\PrepKind;
 use App\Models\MealPlanEntry;
 use App\Support\PrepTask;
 
@@ -34,7 +35,7 @@ trait PresentsMealPlan
     }
 
     /**
-     * @return array{on: string, due: string, overdue: bool, kind: string, task: string, detail: string|null, problem: string|null, done: bool, for: array{entry_id: int, name: string, date: string, meal: string}}
+     * @return array{on: string, due: string, overdue: bool, kind: string, task: string, detail: string|null, problem: string|null, done: bool, recipe_id: int|null, variant: string|null, for: array{entry_id: int, name: string, date: string, meal: string}}
      */
     protected function presentPrepTask(PrepTask $task): array
     {
@@ -47,6 +48,9 @@ trait PresentsMealPlan
             'detail' => $task->detail,
             'problem' => $task->problem,
             'done' => $task->isDone,
+            // The recipe to make a batch from, for something homemade.
+            'recipe_id' => $task->kind === PrepKind::Make ? $task->ingredient?->made_from_recipe_id : null,
+            'variant' => $task->kind === PrepKind::Make ? $task->ingredient?->made_from_variant : null,
             'for' => [
                 'entry_id' => $task->entry->id,
                 'name' => $task->entry->title(),

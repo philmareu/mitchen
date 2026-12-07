@@ -7,6 +7,7 @@ use App\Enums\Course;
 use App\Enums\Diet;
 use App\Enums\Protein;
 use App\Enums\Readiness;
+use App\Enums\StockLevel;
 use App\Filament\Resources\Equipment\EquipmentResource;
 use App\Filament\Resources\Recipes\Pages\CreateRecipe;
 use App\Filament\Resources\Recipes\Pages\EditRecipe;
@@ -18,6 +19,7 @@ use App\Models\Builders\RecipeBuilder;
 use App\Models\CookLog;
 use App\Models\Equipment;
 use App\Models\Ingredient;
+use App\Models\InventoryItem;
 use App\Models\Recipe;
 use App\Models\RecipeEquipment;
 use App\Models\RecipeIngredient;
@@ -53,6 +55,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 
@@ -481,6 +484,12 @@ class RecipeResource extends Resource
                     ->columnSpan(['lg' => 2]),
                 Section::make('About')
                     ->schema([
+                        TextEntry::make('makes')
+                            ->label('Restocks your')
+                            ->state(fn (Recipe $record, mixed $livewire): ?string => $record->makesAs(self::variant($livewire))?->name)
+                            ->weight('medium')
+                            ->belowContent(fn (Recipe $record, mixed $livewire): ?string => self::batchOnHand($record->makesAs(self::variant($livewire))))
+                            ->visible(fn (Recipe $record, mixed $livewire): bool => $record->makesAs(self::variant($livewire)) !== null),
                         TextEntry::make('servings')
                             ->label('Serves or makes')
                             ->placeholder('—'),
@@ -649,19 +658,47 @@ class RecipeResource extends Resource
      */
     private static function lineDetails(RecipeIngredient $line, float $scale, ?RecipeVariant $variant): ?HtmlString
     {
+        $needsMore = ! in_array($line->availability(), [Availability::OnHand, Availability::Ripening], true);
+        $madeFrom = $needsMore ? $line->ingredient?->madeFrom : null;
+
         $details = collect([
             collect([
                 $line->note,
                 $line->is_optional ? 'optional' : null,
                 $variant !== null && $line->variant_id === $variant->id ? 'for '.$variant->name : null,
                 $line->availability() === Availability::Ripening ? $line->ripeningLabel() : null,
-                ! in_array($line->availability(), [Availability::OnHand, Availability::Ripening], true) && $line->ingredient?->needsLeadTime() ? $line->ingredient->leadTime() : null,
+                $needsMore && $line->ingredient?->needsLeadTime() ? $line->ingredient->leadTime() : null,
             ])->filter()->join(' · '),
             ...$line->substitutes()->map(fn (RecipeSubstitute $substitute): string => 'Or '.$substitute->describe($scale)
                 .(filled($substitute->note) ? ' ('.$substitute->note.')' : '')),
-        ])->filter();
+        ])
+            ->filter()
+            ->map(fn (string $detail): string => e($detail))
+            // Something homemade that's low or out: a link to the recipe a batch is made from.
+            ->when($madeFrom !== null, fn (BaseCollection $details) => $details->push(
+                'Make it: <a href="'.e(self::getUrl('view', ['record' => $madeFrom])).'" style="text-decoration: underline;">'.e($line->ingredient->madeFromLabel()).'</a>',
+            ));
 
-        return $details->isEmpty() ? null : new HtmlString($details->map(fn (string $detail): string => e($detail))->join('<br>'));
+        return $details->isEmpty() ? null : new HtmlString($details->join('<br>'));
+    }
+
+    /**
+     * What's in the kitchen of the homemade ingredient a recipe makes: "Low · Fridge", "None on
+     * hand". Null when it makes none.
+     */
+    private static function batchOnHand(?Ingredient $ingredient): ?string
+    {
+        if ($ingredient === null) {
+            return null;
+        }
+
+        $onHand = $ingredient->inventoryItems
+            ->reject(fn (InventoryItem $item): bool => $item->quantity->level === StockLevel::Out)
+            ->map(fn (InventoryItem $item): string => ($item->quantity->format() ?: 'Some').' · '.$item->location->getLabel()
+                .($item->ripeningUntil() === null ? '' : ', ready '.$item->ripeningUntil()->format('M j')))
+            ->join('; ');
+
+        return $onHand === '' ? 'None on hand. "Made it" puts a batch away.' : 'On hand: '.$onHand.'.';
     }
 
     /**

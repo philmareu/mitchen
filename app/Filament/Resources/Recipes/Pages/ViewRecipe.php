@@ -106,6 +106,9 @@ class ViewRecipe extends ViewRecord
             ...Recipe::KITCHEN,
             'ingredients.ingredient.shoppingListItems',
             'variants.ingredients.ingredient.shoppingListItems',
+            'ingredients.ingredient.madeFrom',
+            'variants.ingredients.ingredient.madeFrom',
+            'makes.inventoryItems',
         ]);
     }
 
@@ -200,16 +203,23 @@ class ViewRecipe extends ViewRecord
             ->modalDescription('How did it turn out? You can add your thoughts later from the cook log, once the pickles have sat a few days.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Add to the cook log')
-            ->schema(CookLogsRelationManager::fields($this->record))
-            ->fillForm(fn (): array => ['cooked_on' => today()->toDateString(), 'variant' => $this->variant()?->name])
+            ->schema(fn (): array => CookLogsRelationManager::madeItFields($this->record, $this->scale()))
+            ->fillForm(fn (): array => [
+                'cooked_on' => today()->toDateString(),
+                'variant' => $this->variant()?->name,
+                ...CookLogsRelationManager::batchDefaults($this->record, $this->variant()?->name, $this->scale()),
+            ])
             ->action(function (array $data): void {
-                $this->record->cookLogs()->create($data);
+                $this->record->cookLogs()->create(CookLogsRelationManager::logData($data));
+                $putAway = CookLogsRelationManager::putBatchAway($this->record, $data);
 
                 Notification::make()
                     ->title('Added to the cook log')
+                    ->body($putAway === null ? null : e($putAway))
                     ->success()
                     ->send();
 
+                $this->record->load('makes.inventoryItems');
                 $this->dispatch('cook-log-updated');
             });
     }

@@ -9,6 +9,7 @@ use App\Enums\Meal;
 use App\Enums\Readiness;
 use App\Filament\Resources\Recipes\Pages\ViewRecipe;
 use App\Filament\Resources\Recipes\RelationManagers\CookLogsRelationManager;
+use App\Models\Ingredient;
 use App\Models\MealPlanEntry;
 use App\Models\Recipe;
 use App\Models\RecipeVariant;
@@ -177,7 +178,8 @@ class MealPlan extends Page
     }
 
     /**
-     * Plan something for a day's meal: the view passes the day and meal of the slot.
+     * Plan something for a day's meal: the view passes the day and meal of the slot, and for a
+     * batch of something homemade, the ingredient it makes.
      */
     public function planAction(): Action
     {
@@ -191,11 +193,18 @@ class MealPlan extends Page
             ->modalDescription('A recipe, or just words: leftovers, out for pizza. Leaving a meal open is fine too.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Add to the plan')
-            ->fillForm(fn (array $arguments): array => [
-                'planned_on' => $this->day($arguments['date'] ?? null)->toDateString(),
-                'meal' => (Meal::tryFrom((string) ($arguments['meal'] ?? '')) ?? Meal::Dinner)->value,
-                'scale' => '1',
-            ])
+            ->fillForm(function (array $arguments): array {
+                // A batch of something homemade, from its "Make" task: its recipe, made that way.
+                $makes = is_numeric($arguments['makes'] ?? null) ? Ingredient::query()->find((int) $arguments['makes']) : null;
+
+                return [
+                    'planned_on' => $this->day($arguments['date'] ?? null)->toDateString(),
+                    'meal' => (Meal::tryFrom((string) ($arguments['meal'] ?? '')) ?? Meal::Dinner)->value,
+                    'recipe_id' => $makes?->made_from_recipe_id,
+                    'variant' => $makes?->madeFromVariant()?->name,
+                    'scale' => '1',
+                ];
+            })
             ->schema($this->entryFields())
             ->action(function (array $data, PlanMeal $plan): void {
                 $entry = $plan->handle(
@@ -281,10 +290,11 @@ class MealPlan extends Page
             ->modalDescription('How did it turn out? You can add your thoughts later from the recipe\'s cook log.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Add to the cook log')
-            ->schema(fn (array $arguments): array => ($recipe = $this->entry($arguments)?->recipe) === null ? [] : CookLogsRelationManager::fields($recipe))
-            ->fillForm(fn (array $arguments): array => ($entry = $this->entry($arguments)) === null ? [] : [
-                'cooked_on' => ($entry->planned_on->isAfter(today()) ? today() : $entry->planned_on)->toDateString(),
+            ->schema(fn (array $arguments): array => ($entry = $this->entry($arguments))?->recipe === null ? [] : CookLogsRelationManager::madeItFields($entry->recipe, $entry->scale))
+            ->fillForm(fn (array $arguments): array => ($entry = $this->entry($arguments))?->recipe === null ? [] : [
+                'cooked_on' => ($madeOn = $entry->planned_on->isAfter(today()) ? today() : $entry->planned_on)->toDateString(),
                 'variant' => $entry->recipeVariant()?->name,
+                ...CookLogsRelationManager::batchDefaults($entry->recipe, $entry->recipeVariant()?->name, $entry->scale, $madeOn->toDateString()),
             ])
             ->action(function (array $arguments, array $data): void {
                 $entry = $this->entry($arguments);
@@ -293,7 +303,8 @@ class MealPlan extends Page
                     return;
                 }
 
-                $log = $entry->recipe->cookLogs()->create($data);
+                $log = $entry->recipe->cookLogs()->create(CookLogsRelationManager::logData($data));
+                $putAway = CookLogsRelationManager::putBatchAway($entry->recipe, $data);
 
                 // Logging it marks the entry planned for that day as made; made on another day, this one is.
                 if (! $entry->refresh()->isMade()) {
@@ -303,8 +314,13 @@ class MealPlan extends Page
 
                 Notification::make()
                     ->title('Added to the cook log')
+                    ->body($putAway === null ? null : e($putAway))
                     ->success()
                     ->send();
+
+                if ($putAway !== null) {
+                    $this->dispatch('inventory-updated');
+                }
             });
     }
 
@@ -355,7 +371,7 @@ class MealPlan extends Page
             ->disabled(fn (): bool => $needs()->isEmpty())
             ->tooltip(fn (): ?string => $needs()->isEmpty() ? 'Nothing these meals need is missing, or it\'s on the list already' : null)
             ->modalHeading('Add to the shopping list')
-            ->modalDescription('What the meals planned for these days are missing and isn\'t on the list yet. What you make ahead or is still ripening is left to the prep tasks.')
+            ->modalDescription('What the meals planned for these days are missing and isn\'t on the list yet. What you make yourself or is still ripening is left to the prep tasks.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Add to list')
             ->fillForm(fn (): array => ['needs' => $needs()->keys()->map(fn (int|string $key): string => (string) $key)->all()])

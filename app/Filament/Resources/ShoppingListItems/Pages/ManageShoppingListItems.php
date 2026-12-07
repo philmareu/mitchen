@@ -50,6 +50,6 @@ class ManageShoppingListItems extends ManageRecords
 
     private function restockCount(): int
     {
-        return Ingredient::query()->needsRestock()->notOnShoppingList()->count();
+        return Ingredient::query()->needsRestock()->storeBought()->notOnShoppingList()->count();
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Filament\Resources\Recipes\RecipeResource;
+use App\Mcp\Tools\Concerns\PresentsKitchen;
 use App\Models\CookLog;
 use App\Models\Recipe;
 use App\Models\RecipeEquipment;
@@ -18,10 +19,12 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-#[Description('One recipe, by id (from what-to-cook) or name: its cuisine, course, main protein, diets and tags, its ingredients with what\'s on hand for each (on_hand, low, ripening with the date it\'s ready, or out; where it is, and a substitute on hand when it\'s out), substitutes (their ingredients as written, in update-recipe\'s shape, and a summary scaled like the ingredients), variants with their changes (as written, in update-recipe\'s shape), equipment and whether the kitchen has it, steps, what to do ahead of the day (prep_ahead, in update-recipe\'s shape), the latest cook log entries, the next-time notes waiting to be worked in (update-recipe), and a link to its page in Mitchen. Pass variant to make it a variant\'s way, and scale to halve or double it: amounts Mitchen can read are scaled, "a pinch" stays a pinch.')]
+#[Description('One recipe, by id (from what-to-cook) or name: its cuisine, course, main protein, diets and tags, its ingredients with what\'s on hand for each (on_hand, low, ripening with the date it\'s ready, or out; where it is, and a substitute on hand when it\'s out), substitutes (their ingredients as written, in update-recipe\'s shape, and a summary scaled like the ingredients), variants with their changes (as written, in update-recipe\'s shape), equipment and whether the kitchen has it, steps, what to do ahead of the day (prep_ahead, in update-recipe\'s shape), the homemade ingredient it\'s the recipe for (makes: how much a batch makes and what\'s on hand of it; an ingredient line that\'s homemade names its own recipe in made_from), the latest cook log entries, the next-time notes waiting to be worked in (update-recipe), and a link to its page in Mitchen. Pass variant to make it a variant\'s way, and scale to halve or double it: amounts Mitchen can read are scaled, "a pinch" stays a pinch.')]
 #[IsReadOnly]
 class GetRecipe extends Tool
 {
+    use PresentsKitchen;
+
     /**
      * Handle the tool request.
      */
@@ -35,7 +38,14 @@ class GetRecipe extends Tool
         ]);
 
         $recipes = Recipe::query()
-            ->with([...Recipe::KITCHEN, 'ingredients.ingredient.shoppingListItems', 'variants.ingredients.ingredient.shoppingListItems'])
+            ->with([
+                ...Recipe::KITCHEN,
+                'ingredients.ingredient.shoppingListItems',
+                'variants.ingredients.ingredient.shoppingListItems',
+                'ingredients.ingredient.madeFrom',
+                'variants.ingredients.ingredient.madeFrom',
+                'makes.inventoryItems',
+            ])
             ->when(
                 isset($validated['recipe_id']),
                 fn ($query) => $query->whereKey($validated['recipe_id']),
@@ -102,6 +112,8 @@ class GetRecipe extends Tool
                 'ready_on' => $line->readyOn()?->toDateString(),
                 'substitute_on_hand' => $line->availability()->isMissing() ? $line->substituteOnHand()?->describe($scale) : null,
                 'on_shopping_list' => $line->isOnShoppingList(),
+                'homemade' => (bool) $line->ingredient?->isHomemade(),
+                'made_from' => $line->ingredient === null ? null : $this->presentMadeFrom($line->ingredient),
             ])->values()->all(),
             'substitutes' => $recipe->substitutes->map(fn (RecipeSubstitute $substitute): array => [
                 'instead_of' => $substitute->instead_of,
@@ -129,6 +141,12 @@ class GetRecipe extends Tool
                 'in_kitchen' => $piece->isInKitchen(),
             ])->values()->all(),
             'steps' => $recipe->steps ?? [],
+            'makes' => ($made = $recipe->makesAs($variant)) === null ? null : [
+                'ingredient' => $made->name,
+                'batch' => $made->batch->isUnknown() ? null : $made->batch->times($scale)->format(),
+                'needs_restock' => $made->needsRestocking(),
+                'on_hand' => $made->inventoryItems->map($this->presentItem(...))->values()->all(),
+            ],
             'prep_ahead' => $recipe->prepAhead(),
             'notes' => $recipe->notes,
             'cook_log' => $recipe->cookLogs()->limit(3)->get()->map(fn (CookLog $log): array => [

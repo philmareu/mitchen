@@ -126,7 +126,7 @@ it('filters the recipes by cuisine, course, main protein, diet and tag, and show
 });
 
 it('says on the recipe page what it takes, and what getting each ingredient takes', function () {
-    Ingredient::factory()->makeAhead(3)->create(['name' => 'Pickled red onions']);
+    Ingredient::factory()->homemade(3)->create(['name' => 'Pickled red onions']);
     $tacos = app(AddRecipe::class)->handle(new RecipeDraft(
         name: 'Tacos',
         ingredients: [new RecipeLine('Tortillas', '8'), new RecipeLine('Pickled red onions', '¼ cup'), new RecipeLine('Cilantro', 'a handful')],
@@ -136,8 +136,8 @@ it('says on the recipe page what it takes, and what getting each ingredient take
 
     $this->get(recipePageUrl($tacos))
         ->assertOk()
-        ->assertSee('Plan ahead: Pickled red onions (make ahead, about 3 days), Cilantro. Ready to cook as Plain.')
-        ->assertSeeInOrder(['Pickled red onions', 'make ahead, about 3 days', 'Out', 'Cilantro', 'Out']);
+        ->assertSee('Plan ahead: Pickled red onions (homemade, about 3 days), Cilantro. Ready to cook as Plain.')
+        ->assertSeeInOrder(['Pickled red onions', 'homemade, about 3 days', 'Out', 'Cilantro', 'Out']);
 
     livewire(ViewRecipe::class, ['record' => $tacos->getRouteKey()])
         ->callAction('variant', data: ['variant' => (string) $tacos->variants->sole()->id])

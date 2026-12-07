@@ -224,6 +224,28 @@ class Recipe extends Model
     }
 
     /**
+     * The homemade ingredients it's the recipe for: the jar a batch goes into.
+     *
+     * @return HasMany<Ingredient, $this>
+     */
+    public function makes(): HasMany
+    {
+        return $this->hasMany(Ingredient::class, 'made_from_recipe_id')->orderBy('name');
+    }
+
+    /**
+     * The homemade ingredient a batch made this way is: the one made from that variant, else the
+     * one made from the recipe as written (a salsa without cilantro is still the salsa). Null
+     * when it isn't the recipe for any.
+     */
+    public function makesAs(?RecipeVariant $variant = null): ?Ingredient
+    {
+        $made = fn (?string $as): ?Ingredient => $this->makes->first(fn (Ingredient $ingredient): bool => mb_strtolower((string) $ingredient->made_from_variant) === mb_strtolower((string) $as));
+
+        return ($variant === null ? null : $made($variant->name)) ?? $made(null);
+    }
+
+    /**
      * The ingredient lines for making it as a variant: the variant's line for an ingredient
      * replaces the recipe's (and drops it when it's left out), its other lines are added at the
      * end. The recipe's own lines without one.
@@ -378,15 +400,17 @@ class Recipe extends Model
     }
 
     /**
-     * Ingredients worth getting: out or running low (not ripening: there's some coming), and
-     * not on the shopping list already.
+     * Ingredients worth getting: out or running low (not ripening: there's some coming), not
+     * on the shopping list already, and not something the cook makes.
      *
      * @return Collection<int, RecipeIngredient>
      */
     public function ingredientsToBuy(?RecipeVariant $variant = null): Collection
     {
         return $this->linesFor($variant)
-            ->reject(fn (RecipeIngredient $line): bool => in_array($line->availability(), [Availability::OnHand, Availability::Ripening], true) || $line->isOnShoppingList())
+            ->reject(fn (RecipeIngredient $line): bool => in_array($line->availability(), [Availability::OnHand, Availability::Ripening], true)
+                || $line->isOnShoppingList()
+                || (bool) $line->ingredient?->isHomemade())
             ->values();
     }
 }

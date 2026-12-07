@@ -177,7 +177,7 @@ it('waits on what\'s ripening and says when it won\'t be ready in time', functio
 });
 
 it('says when to make, get or buy what\'s out and takes days', function () {
-    Ingredient::factory()->makeAhead(3)->create(['name' => 'Pickled red onions']);
+    Ingredient::factory()->homemade(3)->create(['name' => 'Pickled red onions']);
     Ingredient::factory()->hardToFind(7)->create(['name' => 'Guajillo chiles']);
     Ingredient::factory()->create(['name' => 'Avocados', 'ripen_days' => 3]);
     Ingredient::factory()->create(['name' => 'Limes']);
@@ -230,7 +230,7 @@ it('shows a task that should have been done already today, as overdue', function
 
 it('has no prep for words, a meal already made, a day gone by, or what a substitute covers', function () {
     kept('Chicken thighs', StorageLocation::Freezer, ['category' => IngredientCategory::MeatAndSeafood]);
-    Ingredient::factory()->makeAhead(2)->create(['name' => 'Buttermilk']);
+    Ingredient::factory()->homemade(2)->create(['name' => 'Buttermilk']);
     kept('Milk', StorageLocation::Fridge);
 
     $words = MealPlanEntry::factory()->words()->on('2026-12-09')->create();
@@ -308,7 +308,7 @@ it('finds a task again by its key, until the kitchen makes it go away', function
 });
 
 it('puts what the planned meals are missing on the shopping list once, adding the amounts up', function () {
-    Ingredient::factory()->makeAhead(3)->create(['name' => 'Pickled red onions']);
+    Ingredient::factory()->homemade(3)->create(['name' => 'Pickled red onions']);
     Ingredient::factory()->create(['name' => 'Cilantro']);
     ShoppingListItem::factory()->create(['name' => 'Cilantro']);
     kept('Tortillas', StorageLocation::Pantry);
