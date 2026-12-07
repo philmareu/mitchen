@@ -147,7 +147,7 @@ function dinner(string $name, array $ingredients, array $onHand = []): Recipe
 }
 
 it('suggests what to cook: ready first, then a quick shop, then planning ahead', function () {
-    Ingredient::factory()->makeAhead(3)->create(['name' => 'Pickled red onions']);
+    Ingredient::factory()->homemade(3)->create(['name' => 'Pickled red onions']);
 
     $tacos = dinner('Tacos', ['Tortillas', 'Pickled red onions'], onHand: ['Tortillas']);
     $eggs = dinner('Fried eggs', ['Eggs'], onHand: ['Eggs']);
@@ -162,7 +162,7 @@ it('suggests what to cook: ready first, then a quick shop, then planning ahead',
     livewire(WhatToCook::class)
         ->assertCanSeeTableRecords([$eggs, $lastWeek, $omelet, $tacos], inOrder: true)
         ->assertCanNotSeeTableRecords([$stew, $waffles])
-        ->assertTableColumnHasDescription('ready', 'Pickled red onions (make ahead, about 3 days)', $tacos)
+        ->assertTableColumnHasDescription('ready', 'Pickled red onions (homemade, about 3 days)', $tacos)
         ->assertTableActionHidden('addToShoppingList', $eggs)
         ->assertTableActionHidden('addToShoppingList', $tacos)
         ->callTableAction('addToShoppingList', $omelet)

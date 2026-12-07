@@ -7,6 +7,7 @@ use App\Enums\Course;
 use App\Enums\Diet;
 use App\Enums\Protein;
 use App\Enums\Readiness;
+use App\Enums\StockLevel;
 use App\Filament\Resources\Equipment\EquipmentResource;
 use App\Filament\Resources\Recipes\Pages\CreateRecipe;
 use App\Filament\Resources\Recipes\Pages\EditRecipe;
@@ -18,6 +19,7 @@ use App\Models\Builders\RecipeBuilder;
 use App\Models\CookLog;
 use App\Models\Equipment;
 use App\Models\Ingredient;
+use App\Models\InventoryItem;
 use App\Models\Recipe;
 use App\Models\RecipeEquipment;
 use App\Models\RecipeIngredient;
@@ -53,6 +55,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 
@@ -73,6 +76,8 @@ class RecipeResource extends Resource
     private const string VARIANTS_DESCRIPTION = 'Ways to make it you pick before cooking: mild or hot, plain or blueberry. Name one of the ingredients to change its amount or leave it out, or a new one to add it.';
 
     private const string SUBSTITUTES_DESCRIPTION = 'What to use when you\'re out of an ingredient: no buttermilk, use milk and lemon juice.';
+
+    private const string PREP_AHEAD_DESCRIPTION = 'What has to be started before the day you make it: brine the chicken, soak the beans, start the slow cooker that morning. The meal plan shows each on the right day. Thawing and shopping aren\'t needed here: the plan works those out from your kitchen.';
 
     public static function form(Schema $schema): Schema
     {
@@ -106,8 +111,11 @@ class RecipeResource extends Resource
                     ]),
                 Section::make('Steps')
                     ->schema([self::stepsRepeater()]),
+                Section::make('Ahead of time')
+                    ->description(self::PREP_AHEAD_DESCRIPTION)
+                    ->schema([self::prepAheadRepeater()]),
                 Section::make('Version')
-                    ->description(fn (?Recipe $record): string => 'This is version '.$record?->version.'. Saving a change to the ingredients, substitutes, variants, equipment, steps or servings makes version '.($record?->version + 1).' and keeps this one in the history.')
+                    ->description(fn (?Recipe $record): string => 'This is version '.$record?->version.'. Saving a change to the ingredients, substitutes, variants, equipment, steps, what\'s done ahead or servings makes version '.($record?->version + 1).' and keeps this one in the history.')
                     ->schema([
                         Toggle::make('new_version')
                             ->label('Keep this version in the history')
@@ -367,6 +375,37 @@ class RecipeResource extends Resource
             ->addActionLabel('Add a step');
     }
 
+    /**
+     * What to do before the day it's made, kept on the recipe as a list of tasks and days before.
+     */
+    private static function prepAheadRepeater(): Repeater
+    {
+        return Repeater::make('prep_ahead')
+            ->hiddenLabel()
+            ->table([
+                TableColumn::make('What to do')->markAsRequired(),
+                TableColumn::make('When')->width('14rem'),
+            ])
+            ->compact()
+            ->reorderable(false)
+            ->defaultItems(0)
+            ->addActionLabel('Add something to do ahead')
+            ->schema([
+                TextInput::make('task')
+                    ->required()
+                    ->maxLength(1_000)
+                    ->placeholder('Brine the chicken'),
+                TextInput::make('days_before')
+                    ->integer()
+                    ->minValue(0)
+                    ->maxValue(Recipe::MAX_DAYS_BEFORE)
+                    ->default(1)
+                    ->required()
+                    ->suffix('days before')
+                    ->belowContent('0 is earlier that day'),
+            ]);
+    }
+
     public static function infolist(Schema $schema): Schema
     {
         return $schema
@@ -425,6 +464,14 @@ class RecipeResource extends Resource
                     ->columnSpan(['lg' => 1]),
                 Section::make('Steps')
                     ->schema([
+                        TextEntry::make('prep_ahead')
+                            ->label('Ahead of time')
+                            ->state(fn (Recipe $record): array => array_map(
+                                fn (array $step): string => Recipe::daysBeforeLabel($step['days_before']).': '.$step['task'],
+                                $record->prepAhead(),
+                            ))
+                            ->listWithLineBreaks()
+                            ->visible(fn (Recipe $record): bool => $record->prepAhead() !== []),
                         TextEntry::make('steps')
                             ->hiddenLabel()
                             ->state(fn (Recipe $record): array => collect($record->steps ?? [])
@@ -437,6 +484,12 @@ class RecipeResource extends Resource
                     ->columnSpan(['lg' => 2]),
                 Section::make('About')
                     ->schema([
+                        TextEntry::make('makes')
+                            ->label('Restocks your')
+                            ->state(fn (Recipe $record, mixed $livewire): ?string => $record->makesAs(self::variant($livewire))?->name)
+                            ->weight('medium')
+                            ->belowContent(fn (Recipe $record, mixed $livewire): ?string => self::batchOnHand($record->makesAs(self::variant($livewire))))
+                            ->visible(fn (Recipe $record, mixed $livewire): bool => $record->makesAs(self::variant($livewire)) !== null),
                         TextEntry::make('servings')
                             ->label('Serves or makes')
                             ->placeholder('—'),
@@ -605,19 +658,47 @@ class RecipeResource extends Resource
      */
     private static function lineDetails(RecipeIngredient $line, float $scale, ?RecipeVariant $variant): ?HtmlString
     {
+        $needsMore = ! in_array($line->availability(), [Availability::OnHand, Availability::Ripening], true);
+        $madeFrom = $needsMore ? $line->ingredient?->madeFrom : null;
+
         $details = collect([
             collect([
                 $line->note,
                 $line->is_optional ? 'optional' : null,
                 $variant !== null && $line->variant_id === $variant->id ? 'for '.$variant->name : null,
                 $line->availability() === Availability::Ripening ? $line->ripeningLabel() : null,
-                ! in_array($line->availability(), [Availability::OnHand, Availability::Ripening], true) && $line->ingredient?->needsLeadTime() ? $line->ingredient->leadTime() : null,
+                $needsMore && $line->ingredient?->needsLeadTime() ? $line->ingredient->leadTime() : null,
             ])->filter()->join(' · '),
             ...$line->substitutes()->map(fn (RecipeSubstitute $substitute): string => 'Or '.$substitute->describe($scale)
                 .(filled($substitute->note) ? ' ('.$substitute->note.')' : '')),
-        ])->filter();
+        ])
+            ->filter()
+            ->map(fn (string $detail): string => e($detail))
+            // Something homemade that's low or out: a link to the recipe a batch is made from.
+            ->when($madeFrom !== null, fn (BaseCollection $details) => $details->push(
+                'Make it: <a href="'.e(self::getUrl('view', ['record' => $madeFrom])).'" style="text-decoration: underline;">'.e($line->ingredient->madeFromLabel()).'</a>',
+            ));
 
-        return $details->isEmpty() ? null : new HtmlString($details->map(fn (string $detail): string => e($detail))->join('<br>'));
+        return $details->isEmpty() ? null : new HtmlString($details->join('<br>'));
+    }
+
+    /**
+     * What's in the kitchen of the homemade ingredient a recipe makes: "Low · Fridge", "None on
+     * hand". Null when it makes none.
+     */
+    private static function batchOnHand(?Ingredient $ingredient): ?string
+    {
+        if ($ingredient === null) {
+            return null;
+        }
+
+        $onHand = $ingredient->inventoryItems
+            ->reject(fn (InventoryItem $item): bool => $item->quantity->level === StockLevel::Out)
+            ->map(fn (InventoryItem $item): string => ($item->quantity->format() ?: 'Some').' · '.$item->location->getLabel()
+                .($item->ripeningUntil() === null ? '' : ', ready '.$item->ripeningUntil()->format('M j')))
+            ->join('; ');
+
+        return $onHand === '' ? 'None on hand. "Made it" puts a batch away.' : 'On hand: '.$onHand.'.';
     }
 
     /**

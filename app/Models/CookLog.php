@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * One time the cook made a recipe: when, which version (and variant), how it turned out and what to change
  * next time. Often filled in days later (pickles taste right on day three). The next-time
  * notes wait until a new version takes them in (`used_in_version`).
+ *
+ * Logging one for a day the recipe was planned for marks that meal plan entry as made.
  */
 #[Fillable(['cooked_on', 'version', 'variant', 'thoughts', 'next_time'])]
 class CookLog extends Model
@@ -23,6 +25,16 @@ class CookLog extends Model
     {
         static::creating(function (CookLog $log): void {
             $log->version ??= $log->recipe->version;
+        });
+
+        static::created(function (CookLog $log): void {
+            MealPlanEntry::query()
+                ->where('recipe_id', $log->recipe_id)
+                ->whereNull('cook_log_id')
+                ->on($log->cooked_on)
+                ->inOrder()
+                ->first()
+                ?->markMade($log);
         });
     }
 

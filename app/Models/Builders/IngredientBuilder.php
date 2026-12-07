@@ -2,6 +2,7 @@
 
 namespace App\Models\Builders;
 
+use App\Enums\Sourcing;
 use App\Models\Ingredient;
 use App\Support\Names;
 use Illuminate\Database\Eloquent\Builder;
@@ -41,6 +42,23 @@ class IngredientBuilder extends Builder
             ->modelKeys();
 
         return $this->core()->whereKey($ids);
+    }
+
+    /**
+     * What the cook buys rather than makes: the only ingredients the restock list puts on the
+     * shopping list.
+     */
+    public function storeBought(): static
+    {
+        return $this->where('sourcing', '!=', Sourcing::Homemade);
+    }
+
+    /**
+     * What the cook makes rather than buys.
+     */
+    public function homemade(): static
+    {
+        return $this->where('sourcing', Sourcing::Homemade);
     }
 
     /**

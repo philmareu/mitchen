@@ -7,6 +7,7 @@ use App\Enums\Course;
 use App\Enums\Diet;
 use App\Enums\IngredientCategory;
 use App\Enums\Protein;
+use App\Models\Recipe;
 use App\Support\RecipeDraft;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\Types\Type;
@@ -65,6 +66,9 @@ trait TakesRecipes
             'equipment.*' => ['string', 'max:255'],
             'steps' => ['nullable', 'array', 'max:100'],
             'steps.*' => ['string', 'max:5000'],
+            'prep_ahead' => ['nullable', 'array', 'max:20'],
+            'prep_ahead.*.task' => ['required', 'string', 'max:1000'],
+            'prep_ahead.*.days_before' => ['nullable', 'integer', 'min:0', 'max:'.Recipe::MAX_DAYS_BEFORE],
             'notes' => ['nullable', 'string', 'max:5000'],
             ...$this->newIngredientRules(),
             ...$this->equipmentNotInKitchenRules(),
@@ -162,6 +166,12 @@ trait TakesRecipes
             'steps' => $schema->array()
                 ->items($schema->string())
                 ->description('The method, one step per entry, in the recipe\'s own words.'),
+            'prep_ahead' => $schema->array()
+                ->items($schema->object([
+                    'task' => $schema->string()->description('What to do, in the recipe\'s words: "Brine the chicken", "Soak the beans overnight".')->required(),
+                    'days_before' => $schema->integer()->min(0)->description('How many days before it\'s cooked: 1 for the day or night before, 0 for earlier the same day (the slow cooker goes on in the morning).'),
+                ]))
+                ->description('What the recipe has to be started ahead for: brining, marinating, soaking, dough that rests overnight, a slow cooker started in the morning. The meal plan turns each into a task on the right day. Not thawing or shopping: Mitchen works those out from the kitchen.'),
             'notes' => $schema->string()
                 ->description('Tips that aren\'t steps: "Freezes well".'),
             'new_ingredients' => $this->newIngredientsSchema($schema),

@@ -111,3 +111,15 @@ it('shows when each recipe was last made', function () {
     livewire(ListRecipes::class)
         ->assertTableColumnFormattedStateSet('cook_logs_max_cooked_on', 'Oct 20, 2026', $recipe);
 });
+
+it('makes a new version when what\'s done ahead changes', function () {
+    $recipe = onionsRecipe();
+
+    livewire(EditRecipe::class, ['record' => $recipe->getRouteKey()])
+        ->fillForm(['prep_ahead' => [['task' => 'Salt the onion', 'days_before' => 1]]])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($recipe->fresh()->version)->toBe(2)
+        ->and($recipe->versions()->sole()->changes)->toBe(['Added ahead of time: Salt the onion (the day before)']);
+});

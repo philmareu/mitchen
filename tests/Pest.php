@@ -1,5 +1,8 @@
 <?php
 
+use App\Enums\IngredientCategory;
+use App\Models\Ingredient;
+use App\Models\Recipe;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -16,6 +19,26 @@ function actingAsCook(): User
     test()->actingAs($user);
 
     return $user;
+}
+
+/**
+ * A staple the cook makes from a recipe of the same name, which takes a red onion: a pint a
+ * batch, ready three days after it's made, and none in the kitchen yet.
+ *
+ * @param  array<string, mixed>  $ingredient
+ */
+function homemadeStaple(string $name = 'Pickled red onions', array $ingredient = []): Ingredient
+{
+    $recipe = Recipe::factory()->create(['name' => $name]);
+    $recipe->ingredients()->create(['name' => 'Red onion', 'quantity' => '1 large']);
+
+    return Ingredient::factory()->core()->homemade(3)->create([
+        'name' => $name,
+        'category' => IngredientCategory::CannedAndJarred,
+        'made_from_recipe_id' => $recipe->id,
+        'batch' => '1 pint',
+        ...$ingredient,
+    ]);
 }
 
 /**

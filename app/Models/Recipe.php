@@ -25,8 +25,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Cuisine, course, main protein, diets and tags describe it for sorting and finding it. Like
  * the name, source and notes they aren't versioned. A cuisine or tag takes the spelling of one
  * already in use, ignoring case, so "mexican" and "Mexican" stay one cuisine.
+ *
+ * `prep_ahead` is what has to be started before the day it's made (brine the chicken the day
+ * before, start the slow cooker that morning): the meal plan turns it into tasks on the right days.
+ *
+ * @property array<int|string, mixed>|null $prep_ahead
  */
-#[Fillable(['name', 'source', 'cuisine', 'course', 'protein', 'diets', 'tags', 'servings', 'steps', 'notes', 'photos'])]
+#[Fillable(['name', 'source', 'cuisine', 'course', 'protein', 'diets', 'tags', 'servings', 'steps', 'prep_ahead', 'notes', 'photos'])]
 #[UseEloquentBuilder(RecipeBuilder::class)]
 class Recipe extends Model
 {
@@ -39,6 +44,11 @@ class Recipe extends Model
      * Where photos are stored on the disk.
      */
     public const string PHOTO_DIRECTORY = 'recipes';
+
+    /**
+     * The furthest ahead one of its tasks can be.
+     */
+    public const int MAX_DAYS_BEFORE = 60;
 
     /**
      * What to eager load to say what's on hand for it.
@@ -93,7 +103,42 @@ class Recipe extends Model
                     ->values()
                     ->all();
             }
+
+            if ($recipe->isDirty('prep_ahead')) {
+                $recipe->prep_ahead = $recipe->prepAhead() ?: null;
+            }
         });
+    }
+
+    /**
+     * What to do before the day it's made, earliest first: each a task and how many days before
+     * (0 for earlier that day).
+     *
+     * @return list<array{task: string, days_before: int}>
+     */
+    public function prepAhead(): array
+    {
+        return collect($this->prep_ahead ?? [])
+            ->filter(fn (mixed $step): bool => is_array($step) && filled($step['task'] ?? null))
+            ->map(fn (array $step): array => [
+                'task' => trim((string) $step['task']),
+                'days_before' => min(max(0, (int) ($step['days_before'] ?? 0)), self::MAX_DAYS_BEFORE),
+            ])
+            ->sortByDesc('days_before')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * "Earlier that day", "The day before", "3 days before".
+     */
+    public static function daysBeforeLabel(int $days): string
+    {
+        return match (true) {
+            $days <= 0 => 'Earlier that day',
+            $days === 1 => 'The day before',
+            default => $days.' days before',
+        };
     }
 
     /**
@@ -133,6 +178,7 @@ class Recipe extends Model
             'tags' => 'array',
             'servings' => 'integer',
             'steps' => 'array',
+            'prep_ahead' => 'array',
             'photos' => 'array',
             'version' => 'integer',
         ];
@@ -175,6 +221,28 @@ class Recipe extends Model
     public function variants(): HasMany
     {
         return $this->hasMany(RecipeVariant::class)->orderBy('sort')->orderBy('id');
+    }
+
+    /**
+     * The homemade ingredients it's the recipe for: the jar a batch goes into.
+     *
+     * @return HasMany<Ingredient, $this>
+     */
+    public function makes(): HasMany
+    {
+        return $this->hasMany(Ingredient::class, 'made_from_recipe_id')->orderBy('name');
+    }
+
+    /**
+     * The homemade ingredient a batch made this way is: the one made from that variant, else the
+     * one made from the recipe as written (a salsa without cilantro is still the salsa). Null
+     * when it isn't the recipe for any.
+     */
+    public function makesAs(?RecipeVariant $variant = null): ?Ingredient
+    {
+        $made = fn (?string $as): ?Ingredient => $this->makes->first(fn (Ingredient $ingredient): bool => mb_strtolower((string) $ingredient->made_from_variant) === mb_strtolower((string) $as));
+
+        return ($variant === null ? null : $made($variant->name)) ?? $made(null);
     }
 
     /**
@@ -237,9 +305,9 @@ class Recipe extends Model
 
     /**
      * What a version is made of, to keep when it changes and to compare: servings, ingredient
-     * lines, substitutes, variants, equipment and steps. The name, source, notes and photos aren't versioned.
+     * lines, substitutes, variants, equipment, steps and what's done ahead. The name, source, notes and photos aren't versioned.
      *
-     * @return array{servings: int|null, ingredients: list<array{quantity: string|null, name: string, note: string|null, is_optional: bool}>, substitutes: list<array{instead_of: string, note: string|null, ingredients: list<array{quantity: string|null, name: string}>}>, variants: list<array{name: string, notes: string|null, ingredients: list<array{quantity: string|null, name: string, is_left_out: bool}>}>, equipment: list<string>, steps: list<string>}
+     * @return array{servings: int|null, ingredients: list<array{quantity: string|null, name: string, note: string|null, is_optional: bool}>, substitutes: list<array{instead_of: string, note: string|null, ingredients: list<array{quantity: string|null, name: string}>}>, variants: list<array{name: string, notes: string|null, ingredients: list<array{quantity: string|null, name: string, is_left_out: bool}>}>, equipment: list<string>, steps: list<string>, prep_ahead: list<array{task: string, days_before: int}>}
      */
     public function snapshot(): array
     {
@@ -280,6 +348,7 @@ class Recipe extends Model
                 ->all(),
             'equipment' => $this->equipment->pluck('name')->values()->all(),
             'steps' => array_values($this->steps ?? []),
+            'prep_ahead' => $this->prepAhead(),
         ];
     }
 
@@ -331,15 +400,17 @@ class Recipe extends Model
     }
 
     /**
-     * Ingredients worth getting: out or running low (not ripening: there's some coming), and
-     * not on the shopping list already.
+     * Ingredients worth getting: out or running low (not ripening: there's some coming), not
+     * on the shopping list already, and not something the cook makes.
      *
      * @return Collection<int, RecipeIngredient>
      */
     public function ingredientsToBuy(?RecipeVariant $variant = null): Collection
     {
         return $this->linesFor($variant)
-            ->reject(fn (RecipeIngredient $line): bool => in_array($line->availability(), [Availability::OnHand, Availability::Ripening], true) || $line->isOnShoppingList())
+            ->reject(fn (RecipeIngredient $line): bool => in_array($line->availability(), [Availability::OnHand, Availability::Ripening], true)
+                || $line->isOnShoppingList()
+                || (bool) $line->ingredient?->isHomemade())
             ->values();
     }
 }

@@ -79,3 +79,19 @@ it('finds no recipe in one with no ingredients or steps, and names one that has 
     expect($prepare->handle(sentRecipe(['name' => '', 'servings' => 0])))->name->toBe('Untitled recipe')->servings->toBeNull();
     expect($prepare->handle(['name' => 'Soup', 'ingredients' => 'none', 'steps' => null]))->isEmpty()->toBeTrue()->ingredients->toBe([])->equipment->toBe([]);
 });
+
+it('keeps what\'s done ahead as a task and a number of days, dropping what isn\'t one', function () {
+    $draft = app(PrepareRecipeDraft::class)->handle(sentRecipe(['prep_ahead' => [
+        ['task' => ' Brine the chicken ', 'days_before' => '1'],
+        ['task' => 'Start the slow cooker'],
+        ['task' => 'Dry age the beef', 'days_before' => 400],
+        ['task' => ' ', 'days_before' => 2],
+        'a stray string',
+    ]]));
+
+    expect($draft->prepAhead)->toBe([
+        ['task' => 'Brine the chicken', 'days_before' => 1],
+        ['task' => 'Start the slow cooker', 'days_before' => 0],
+        ['task' => 'Dry age the beef', 'days_before' => 60],
+    ])->and($draft->attributes()['prep_ahead'])->toBe($draft->prepAhead);
+});

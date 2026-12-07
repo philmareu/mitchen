@@ -126,7 +126,7 @@ it('filters the recipes by cuisine, course, main protein, diet and tag, and show
 });
 
 it('says on the recipe page what it takes, and what getting each ingredient takes', function () {
-    Ingredient::factory()->makeAhead(3)->create(['name' => 'Pickled red onions']);
+    Ingredient::factory()->homemade(3)->create(['name' => 'Pickled red onions']);
     $tacos = app(AddRecipe::class)->handle(new RecipeDraft(
         name: 'Tacos',
         ingredients: [new RecipeLine('Tortillas', '8'), new RecipeLine('Pickled red onions', '¼ cup'), new RecipeLine('Cilantro', 'a handful')],
@@ -136,8 +136,8 @@ it('says on the recipe page what it takes, and what getting each ingredient take
 
     $this->get(recipePageUrl($tacos))
         ->assertOk()
-        ->assertSee('Plan ahead: Pickled red onions (make ahead, about 3 days), Cilantro. Ready to cook as Plain.')
-        ->assertSeeInOrder(['Pickled red onions', 'make ahead, about 3 days', 'Out', 'Cilantro', 'Out']);
+        ->assertSee('Plan ahead: Pickled red onions (homemade, about 3 days), Cilantro. Ready to cook as Plain.')
+        ->assertSeeInOrder(['Pickled red onions', 'homemade, about 3 days', 'Out', 'Cilantro', 'Out']);
 
     livewire(ViewRecipe::class, ['record' => $tacos->getRouteKey()])
         ->callAction('variant', data: ['variant' => (string) $tacos->variants->sole()->id])
@@ -356,4 +356,41 @@ it('adds a variant by hand, shows it on the recipe page and logs which one was m
         ->assertHasNoFormErrors();
 
     expect($recipe->cookLogs()->sole()->madeAs())->toBe('Version 1, Hot');
+});
+
+it('keeps what to do ahead with a recipe, earliest first, and shows it on its page', function () {
+    livewire(CreateRecipe::class)
+        ->fillForm([
+            'name' => 'Brined chops',
+            'steps' => [['step' => 'Grill.']],
+            'prep_ahead' => [
+                ['task' => 'Take the chops out of the brine', 'days_before' => 0],
+                ['task' => ' Brine the chops ', 'days_before' => 1],
+            ],
+        ])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $recipe = Recipe::sole();
+
+    expect($recipe->prep_ahead)->toBe([
+        ['task' => 'Brine the chops', 'days_before' => 1],
+        ['task' => 'Take the chops out of the brine', 'days_before' => 0],
+    ]);
+
+    livewire(ViewRecipe::class, ['record' => $recipe->getRouteKey()])
+        ->assertSeeInOrder(['The day before: Brine the chops', 'Earlier that day: Take the chops out of the brine']);
+});
+
+it('needs a task and a day for each thing to do ahead', function () {
+    livewire(CreateRecipe::class)
+        ->fillForm([
+            'name' => 'Brined chops',
+            'steps' => [['step' => 'Grill.']],
+            'prep_ahead' => [['task' => '', 'days_before' => 61]],
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['prep_ahead.0.task' => 'required', 'prep_ahead.0.days_before' => 'max']);
+
+    expect(Recipe::query()->exists())->toBeFalse();
 });

@@ -17,7 +17,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 
-#[Description('Put things on the shopping list. Something already on it and not bought yet stays one entry, taking the new quantity when you give one. A catalog ingredient takes its catalog name and aisle; anything else (paper towels) is kept as written. A core ingredient with a stock target, added with no quantity, gets what it takes to be back at the target. Pass restock_list: true to add everything on the restock list that isn\'t on the shopping list yet.')]
+#[Description('Put things on the shopping list. Something already on it and not bought yet stays one entry, taking the new quantity when you give one. A catalog ingredient takes its catalog name and aisle; anything else (paper towels) is kept as written. A core ingredient with a stock target, added with no quantity, gets what it takes to be back at the target. Pass restock_list: true to add everything on the restock list that isn\'t on the shopping list yet, apart from what the cook makes (homemade): add one of those by name only when they say they\'re buying it this time.')]
 #[IsIdempotent]
 class AddToShoppingList extends Tool
 {
@@ -73,7 +73,7 @@ class AddToShoppingList extends Tool
                 ]))
                 ->description('What to add.'),
             'restock_list' => $schema->boolean()
-                ->description('true also adds everything on the restock list that isn\'t on the shopping list yet.'),
+                ->description('true also adds everything on the restock list that isn\'t on the shopping list yet, apart from homemade ingredients.'),
         ];
     }
 }

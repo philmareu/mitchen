@@ -9,6 +9,8 @@ use App\Filament\Resources\InventoryItems\InventoryItemResource;
 use App\Models\Builders\IngredientBuilder;
 use App\Models\Ingredient;
 use App\Models\InventoryItem;
+use App\Models\Recipe;
+use App\Models\RecipeVariant;
 use App\Support\Quantity;
 use App\Support\UnreadableQuantity;
 use BackedEnum;
@@ -26,6 +28,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -43,7 +46,7 @@ class IngredientResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     protected static ?string $recordTitleAttribute = 'name';
 
@@ -85,7 +88,9 @@ class IngredientResource extends Resource
             TextInput::make('stock_target')
                 ->label('Stock up to')
                 ->placeholder('10 lb, 4 cans, a dozen…')
-                ->helperText('How much you like to have after a shop. The restock list and the shopping list then say how much to buy to get back to it. Blank leaves that up to you.')
+                ->helperText(fn (Get $get): string => self::sourcing($get) === Sourcing::Homemade
+                    ? 'How much you like to have on hand. The restock list then says how much to make to get back to it. Blank leaves that up to you.'
+                    : 'How much you like to have after a shop. The restock list and the shopping list then say how much to buy to get back to it. Blank leaves that up to you.')
                 ->formatStateUsing(fn (mixed $record): ?string => $record instanceof Ingredient ? ($record->stock_target->format() ?: null) : null)
                 ->live(debounce: 400)
                 ->hint(fn (?string $state): ?string => InventoryItemResource::readsAs($state))
@@ -103,14 +108,41 @@ class IngredientResource extends Resource
                 ->required()
                 ->live()
                 ->columnSpanFull(),
+            Select::make('made_from_recipe_id')
+                ->label('Made from')
+                ->options(fn (): array => Recipe::query()->orderBy('name')->pluck('name', 'id')->all())
+                ->searchable()
+                ->live()
+                ->afterStateUpdated(fn (Set $set) => $set('made_from_variant', null))
+                ->placeholder('No recipe')
+                ->helperText('Your recipe for it. The restock list and the meal plan point to it, and "Made it" on that recipe puts the batch away.')
+                ->rules([self::madeFromRule()])
+                ->visible(fn (Get $get): bool => self::sourcing($get) === Sourcing::Homemade),
+            Select::make('made_from_variant')
+                ->label('Made as')
+                ->options(fn (Get $get): array => self::variants($get('made_from_recipe_id')))
+                ->placeholder('As written')
+                ->helperText('The variant that makes this one: hot and mild salsa are two ingredients from one recipe.')
+                ->visible(fn (Get $get): bool => self::sourcing($get) === Sourcing::Homemade && self::variants($get('made_from_recipe_id')) !== []),
+            TextInput::make('batch')
+                ->label('A batch makes')
+                ->placeholder('1 pint, 2 jars, a dozen…')
+                ->helperText('How much to put away when you\'ve made one. You can change it each time.')
+                ->formatStateUsing(fn (mixed $record): ?string => $record instanceof Ingredient ? ($record->batch->format() ?: null) : null)
+                ->live(debounce: 400)
+                ->hint(fn (?string $state): ?string => InventoryItemResource::readsAs($state))
+                ->rules([InventoryItemResource::quantityRule(), self::batchRule()])
+                ->visible(fn (Get $get): bool => self::sourcing($get) === Sourcing::Homemade),
             TextInput::make('lead_days')
-                ->label('How long it takes')
+                ->label(fn (Get $get): string => self::sourcing($get) === Sourcing::Homemade ? 'Ready after' : 'How long it takes')
                 ->integer()
                 ->minValue(1)
                 ->maxValue(365)
                 ->suffix('days')
-                ->placeholder('3')
-                ->helperText('To get it in or make a batch. When it\'s out, recipes that need it are suggested as Plan ahead, with this much notice.')
+                ->placeholder(fn (Get $get): string => self::sourcing($get) === Sourcing::Homemade ? 'Right away' : '3')
+                ->helperText(fn (Get $get): string => self::sourcing($get) === Sourcing::Homemade
+                    ? 'How long a batch sits before it\'s ready: 3 days for quick pickles. Blank when it\'s ready as soon as it\'s made, like tortillas.'
+                    : 'To get it in. When it\'s out, recipes that need it are suggested as Plan ahead, with this much notice.')
                 ->visible(fn (Get $get): bool => (bool) self::sourcing($get)?->hasLeadDays())
                 ->columnSpanFull(),
             Select::make('season')
@@ -123,6 +155,20 @@ class IngredientResource extends Resource
                 ->helperText('The months it\'s in the stores. Out of season, recipes that need it are suggested as Plan ahead.')
                 ->visible(fn (Get $get): bool => self::sourcing($get) === Sourcing::Seasonal)
                 ->columnSpanFull(),
+            TextInput::make('thaw_days')
+                ->label('Out of the freezer')
+                ->integer()
+                ->minValue(0)
+                ->maxValue(14)
+                ->suffix('days ahead')
+                ->helperText('When all you have is frozen, a planned meal says to take it out this far ahead. Blank is a day ahead for meat and seafood and never for anything else. 0 if you cook it from frozen.'),
+            TextInput::make('ripen_days')
+                ->label('Ripens in')
+                ->integer()
+                ->minValue(0)
+                ->maxValue(30)
+                ->suffix('days')
+                ->helperText('For something bought unripe, like avocados. When it\'s out, a planned meal says when to buy it by.'),
             Textarea::make('notes')
                 ->rows(2)
                 ->columnSpanFull(),
@@ -134,6 +180,59 @@ class IngredientResource extends Resource
         $state = $get('sourcing');
 
         return $state instanceof Sourcing ? $state : Sourcing::tryFrom((string) $state);
+    }
+
+    /**
+     * The variants of a recipe, by name.
+     *
+     * @return array<string, string>
+     */
+    private static function variants(mixed $recipeId): array
+    {
+        return blank($recipeId) ? [] : RecipeVariant::query()
+            ->where('recipe_id', $recipeId)
+            ->orderBy('sort')
+            ->orderBy('id')
+            ->pluck('name', 'name')
+            ->all();
+    }
+
+    /**
+     * Fails a recipe (made as the variant picked) that's another ingredient's already
+     * (Ingredient::madeFromProblem()).
+     *
+     * @return Closure(Get, mixed): (Closure(string, mixed, Closure): void)
+     */
+    public static function madeFromRule(): Closure
+    {
+        return fn (Get $get, mixed $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
+            $recipe = Recipe::query()->with('variants')->find($value);
+            $problem = $recipe === null ? null : Ingredient::madeFromProblem($recipe, $get('made_from_variant'), $record instanceof Ingredient ? $record : null);
+
+            if ($problem !== null) {
+                $fail($problem);
+            }
+        };
+    }
+
+    /**
+     * Fails what a batch makes when it isn't an amount (Ingredient::batchProblem()).
+     *
+     * @return Closure(): (Closure(string, mixed, Closure): void)
+     */
+    public static function batchRule(): Closure
+    {
+        return fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+            try {
+                $problem = Ingredient::batchProblem(Quantity::parse($value));
+            } catch (UnreadableQuantity) {
+                return;
+            }
+
+            if ($problem !== null) {
+                $fail($problem);
+            }
+        };
     }
 
     /**
@@ -180,7 +279,7 @@ class IngredientResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with(['inventoryItems', 'lastPaid.purchase.store']))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['inventoryItems', 'lastPaid.purchase.store', 'madeFrom']))
             ->defaultSort('name')
             ->paginated([25, 50, 100, 'all'])
             ->defaultPaginationPageOption(50)
@@ -225,6 +324,7 @@ class IngredientResource extends Resource
                 TextColumn::make('sourcing')
                     ->label('Getting more')
                     ->state(fn (Ingredient $record): ?string => $record->sourcing === Sourcing::Grocery ? null : Str::ucfirst((string) $record->leadTime()))
+                    ->description(fn (Ingredient $record): ?string => $record->madeFrom === null ? null : 'From '.$record->madeFromLabel())
                     ->placeholder('Any store')
                     ->toggleable(),
                 TextColumn::make('last_paid')

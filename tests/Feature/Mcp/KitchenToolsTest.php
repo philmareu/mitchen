@@ -318,3 +318,25 @@ it('asks before adding an ingredient whose name is close to one in the catalog, 
     expect(Ingredient::count())->toBe(2)
         ->and(ShoppingListItem::sole()->name)->toBe('Red onion');
 });
+
+it('sets how far ahead an ingredient thaws and ripens, leaving the rest alone', function () {
+    $turkey = Ingredient::factory()->create(['name' => 'Turkey', 'ripen_days' => 2]);
+
+    MitchenServer::actingAs($this->cook)
+        ->tool(UpdateIngredient::class, ['ingredient' => 'turkey', 'thaw_days' => 3])
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->where('ingredient.thaw_days', 3)
+            ->where('ingredient.ripen_days', 2)
+            ->where('ingredient.core', false)
+            ->etc());
+
+    MitchenServer::actingAs($this->cook)
+        ->tool(UpdateIngredient::class, ['ingredient' => 'turkey', 'thaw_days' => 0])
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json->where('ingredient.thaw_days', null)->etc());
+
+    expect($turkey->fresh())
+        ->thaw_days->toBe(0)
+        ->ripen_days->toBe(2);
+});

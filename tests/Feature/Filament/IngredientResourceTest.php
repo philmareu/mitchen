@@ -113,16 +113,28 @@ it('says what getting more takes: days for one made ahead, months for a seasonal
         ->assertHasFormErrors(['season' => 'required']);
 
     livewire(ManageIngredients::class)
-        ->callAction(TestAction::make('edit')->table($onions), data: ['sourcing' => Sourcing::MakeAhead, 'lead_days' => 3])
+        ->callAction(TestAction::make('edit')->table($onions), data: ['sourcing' => Sourcing::Homemade, 'lead_days' => 3])
         ->assertHasNoFormErrors()
         ->callAction(TestAction::make('edit')->table($peaches), data: ['sourcing' => Sourcing::Seasonal, 'season' => ['6', '7', '8']])
         ->assertHasNoFormErrors()
-        ->assertTableColumnStateSet('sourcing', 'Make ahead, about 3 days', $onions)
+        ->assertTableColumnStateSet('sourcing', 'Homemade, about 3 days', $onions)
         ->assertTableColumnStateSet('sourcing', 'In season Jun–Aug', $peaches)
-        ->filterTable('sourcing', Sourcing::MakeAhead->value)
+        ->filterTable('sourcing', Sourcing::Homemade->value)
         ->assertCanSeeTableRecords([$onions])
         ->assertCanNotSeeTableRecords([$peaches]);
 
-    expect($onions->fresh())->sourcing->toBe(Sourcing::MakeAhead)->lead_days->toBe(3)
+    expect($onions->fresh())->sourcing->toBe(Sourcing::Homemade)->lead_days->toBe(3)
         ->and($peaches->fresh()->season)->toBe([6, 7, 8]);
+});
+
+it('sets how far ahead an ingredient thaws and how long it takes to ripen', function () {
+    $ingredient = Ingredient::factory()->create(['name' => 'Turkey']);
+
+    livewire(ManageIngredients::class)
+        ->callAction(TestAction::make('edit')->table($ingredient), data: ['thaw_days' => 3, 'ripen_days' => 0])
+        ->assertHasNoFormErrors();
+
+    expect($ingredient->fresh())
+        ->thaw_days->toBe(3)
+        ->ripen_days->toBe(0);
 });

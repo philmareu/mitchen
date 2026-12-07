@@ -8,6 +8,7 @@ use App\Enums\IngredientCategory;
 use App\Enums\Protein;
 use App\Models\Equipment;
 use App\Models\Ingredient;
+use App\Models\Recipe;
 use App\Support\Names;
 use App\Support\RecipeDraft;
 use App\Support\RecipeLine;
@@ -20,7 +21,8 @@ use Illuminate\Support\Str;
  * Turns a recipe an assistant sent (over the MCP server) into a draft to save, checked against
  * the kitchen: names that match the catalog or the kitchen's equipment (ignoring case, singular
  * or plural) take their spelling, servings that aren't a positive number are dropped, empty
- * lines are skipped, and substitutes for an ingredient the recipe doesn't have are dropped.
+ * lines are skipped, substitutes for an ingredient the recipe doesn't have are dropped, and what's
+ * done ahead is kept as a task and a number of days before.
  */
 class PrepareRecipeDraft
 {
@@ -76,6 +78,13 @@ class PrepareRecipeDraft
                 ->map(fn (string $tag): string => Str::limit($tag, 50, ''))
                 ->unique(fn (string $tag): string => mb_strtolower($tag))
                 ->take(10)
+                ->values()
+                ->all(),
+            prepAhead: collect($this->list($recipe['prep_ahead'] ?? null))
+                ->map(fn (mixed $step): ?array => is_array($step) && ($task = $this->text($step['task'] ?? null)) !== null
+                    ? ['task' => $task, 'days_before' => is_numeric($step['days_before'] ?? null) ? min(max((int) $step['days_before'], 0), Recipe::MAX_DAYS_BEFORE) : 0]
+                    : null)
+                ->filter()
                 ->values()
                 ->all(),
         );

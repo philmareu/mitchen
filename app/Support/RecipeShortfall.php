@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Enums\Readiness;
-use App\Enums\Sourcing;
 use App\Models\RecipeIngredient;
 use App\Models\RecipeVariant;
 use Illuminate\Database\Eloquent\Collection;
@@ -43,7 +42,7 @@ final readonly class RecipeShortfall
 
     /**
      * Missing ingredients that take planning: still ripening, hard to find, out of season or
-     * made ahead.
+     * homemade.
      *
      * @return Collection<int, RecipeIngredient>
      */
@@ -75,7 +74,7 @@ final readonly class RecipeShortfall
     public function toBuy(): Collection
     {
         return $this->ingredients
-            ->reject(fn (RecipeIngredient $line): bool => $line->ingredient?->sourcing === Sourcing::MakeAhead || $line->readyOn() !== null || $line->isOnShoppingList())
+            ->reject(fn (RecipeIngredient $line): bool => $line->ingredient?->isHomemade() || $line->readyOn() !== null || $line->isOnShoppingList())
             ->values();
     }
 
@@ -91,7 +90,7 @@ final readonly class RecipeShortfall
 
     /**
      * What's missing, in a line: equipment first, since it rules the recipe out, then the
-     * ingredients with what getting them takes ("Pickled red onions (make ahead, about 3 days),
+     * ingredients with what getting them takes ("Pickled red onions (homemade, about 3 days),
      * Avocados (ripening, ready Nov 19), Limes"). Empty when nothing is.
      */
     public function describe(): string

@@ -38,7 +38,7 @@ class ListInventory extends Tool
         $onHandOnly = (bool) ($validated['on_hand_only'] ?? false);
 
         $ingredients = Ingredient::query()
-            ->with('inventoryItems')
+            ->with(['inventoryItems', 'madeFrom'])
             ->when($validated['search'] ?? null, fn ($query, string $search) => $query->where('name', 'like', '%'.trim($search).'%'))
             ->when($location !== null || $onHandOnly, fn ($query) => $query->whereHas('inventoryItems', fn (InventoryItemBuilder $items) => $items
                 ->when($location, fn (InventoryItemBuilder $items, StorageLocation $location) => $items->where('location', $location))

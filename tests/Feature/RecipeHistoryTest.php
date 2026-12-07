@@ -158,3 +158,27 @@ it('saves a revised recipe as the next version', function () {
         ->and(Ingredient::query()->named('Black peppercorns')->sole()->category)->toBe(IngredientCategory::SpicesAndHerbs)
         ->and($log->fresh()->used_in_version)->toBe(2);
 });
+
+it('says what changed in what\'s done ahead, matching tasks by their words', function () {
+    $before = onionSnapshot(['prep_ahead' => [
+        ['task' => 'Salt the onion', 'days_before' => 1],
+        ['task' => 'Sterilize the jar', 'days_before' => 0],
+    ]]);
+    $after = onionSnapshot(['prep_ahead' => [
+        ['task' => 'salt the onion', 'days_before' => 2],
+        ['task' => 'Chill the brine', 'days_before' => 0],
+    ]]);
+
+    expect(RecipeChanges::between($before, $after))->toBe([
+        'Ahead of time, salt the onion: the day before → 2 days before',
+        'Added ahead of time: Chill the brine (earlier that day)',
+        'Removed ahead of time: Sterilize the jar',
+    ]);
+});
+
+it('compares with a version from before recipes had anything to do ahead', function () {
+    $after = onionSnapshot(['prep_ahead' => [['task' => 'Salt the onion', 'days_before' => 1]]]);
+
+    expect(RecipeChanges::between(onionSnapshot(), $after))->toBe(['Added ahead of time: Salt the onion (the day before)'])
+        ->and(RecipeChanges::between($after, onionSnapshot()))->toBe(['Removed ahead of time: Salt the onion']);
+});

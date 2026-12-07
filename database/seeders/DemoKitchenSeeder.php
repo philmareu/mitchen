@@ -3,11 +3,13 @@
 namespace Database\Seeders;
 
 use App\Actions\AddRecipe;
+use App\Actions\PlanMeal;
 use App\Actions\UpdateRecipe;
 use App\Enums\Course;
 use App\Enums\Diet;
 use App\Enums\EquipmentCategory;
 use App\Enums\IngredientCategory as Category;
+use App\Enums\Meal;
 use App\Enums\Protein;
 use App\Enums\Sourcing;
 use App\Enums\StorageLocation as Location;
@@ -47,7 +49,8 @@ use RuntimeException;
  * some equipment (without photos), a few ingredients that take planning to get, and
  * recipes at every stage from ready to cook to needing equipment: one with a
  * substitute and a variant, one with variants, and one with a cook log and a second
- * version.
+ * version, which is also the recipe a homemade staple is made from (pickled red
+ * onions: on the restock list to make, not to buy).
  */
 class DemoKitchenSeeder extends Seeder
 {
@@ -110,6 +113,7 @@ class DemoKitchenSeeder extends Seeder
             ['Garlic', Category::Produce, true, Location::Counter, '1 head', null],
             ['Yellow onions', Category::Produce, true, null, null, null],
             ['Chicken thighs', Category::MeatAndSeafood, false, Location::Freezer, '2 lb', 60],
+            ['Beef chuck', Category::MeatAndSeafood, false, Location::Freezer, '2 lb', 90],
             ['Coconut milk', Category::CannedAndJarred, false, Location::Pantry, '2 cans', null],
             ['Fresh basil', Category::Produce, false, Location::Fridge, 'a bunch', 3],
             ['Gochujang', Category::OilsAndCondiments, false, Location::Fridge, 'three quarters of a jar', 120],
@@ -160,6 +164,26 @@ class DemoKitchenSeeder extends Seeder
         $this->equipment();
         $this->leadTimes();
         $this->recipes();
+        $this->mealPlan();
+    }
+
+    /**
+     * A week's outline with gaps in it: a few dinners, one breakfast and a lunch of leftovers.
+     * The curry's chicken and the stew's beef are in the freezer, the tacos want a batch of
+     * pickled onions made days ahead, and the stew has a task of its own, so there's prep to do.
+     */
+    private function mealPlan(): void
+    {
+        $plan = app(PlanMeal::class);
+        $recipe = fn (string $name): Recipe => Recipe::query()->where('name', $name)->firstOrFail();
+
+        $plan->handle(today(), Meal::Dinner, $recipe('Breakfast for dinner'));
+        $plan->handle(today()->addDay(), Meal::Breakfast, $recipe('Buttermilk pancakes'), 'Blueberry');
+        $plan->handle(today()->addDay(), Meal::Dinner, $recipe('Coconut chicken curry'));
+        $plan->handle(today()->addDays(2), Meal::Lunch, 'Leftover curry');
+        $plan->handle(today()->addDays(3), Meal::Dinner, $recipe('Grandma\'s beef stew'));
+        $plan->handle(today()->addDays(5), Meal::Dinner, $recipe('Black bean tacos'), note: 'Taco night');
+        $plan->handle(today()->addDays(5), Meal::Dinner, $recipe('Fresh salsa'), 'Kid friendly');
     }
 
     /**
@@ -170,7 +194,7 @@ class DemoKitchenSeeder extends Seeder
         // [name, category, sourcing, lead days, months in season]
         $ingredients = [
             ['Gochujang', Category::OilsAndCondiments, Sourcing::HardToFind, 5, null],
-            ['Pickled red onions', Category::CannedAndJarred, Sourcing::MakeAhead, 3, null],
+            ['Pickled red onions', Category::CannedAndJarred, Sourcing::Homemade, 3, null],
             ['Blueberries', Category::Produce, Sourcing::Seasonal, null, [6, 7, 8]],
         ];
 
@@ -268,11 +292,13 @@ class DemoKitchenSeeder extends Seeder
                 ],
                 equipment: ['Slow cooker'],
                 steps: [
-                    'Defrost the beef in the fridge the night before.',
                     'Toss the beef with the flour and brown it in batches.',
                     'Put everything in the slow cooker and cook on low 8 hours.',
                 ],
                 notes: 'Start it before work.',
+                prepAhead: [
+                    ['task' => 'Brown the beef and get the slow cooker going before work', 'days_before' => 0],
+                ],
             ),
             new RecipeDraft(
                 name: 'Coconut chicken curry',
@@ -422,6 +448,18 @@ class DemoKitchenSeeder extends Seeder
             'thoughts' => 'Much better. Gone in a week.',
             'next_time' => 'Try a few black peppercorns in the jar.',
         ]);
+
+        // A staple the cook makes from this recipe, a pint at a time: the jar in the fridge is
+        // empty, so it's on the restock list to make.
+        $onions = Ingredient::query()->named('Pickled red onions')->firstOrFail();
+
+        $onions->update([
+            'is_core' => true,
+            'made_from_recipe_id' => $recipe->id,
+            'batch' => '1 pint',
+        ]);
+
+        $onions->inventoryItems()->firstOrCreate(['location' => Location::Fridge], ['quantity' => 'out']);
     }
 
     /**

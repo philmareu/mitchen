@@ -3,16 +3,25 @@
 namespace App\Filament\Resources\Recipes\Pages;
 
 use App\Actions\AddToShoppingList;
+use App\Actions\PlanMeal;
 use App\Enums\Availability;
+use App\Enums\Meal;
+use App\Filament\Pages\MealPlan;
 use App\Filament\Resources\Recipes\RecipeResource;
 use App\Filament\Resources\Recipes\RelationManagers\CookLogsRelationManager;
+use App\Models\MealPlanEntry;
 use App\Models\Recipe;
 use App\Models\RecipeIngredient;
 use App\Models\RecipeVariant;
+use App\Support\PrepPlan;
+use App\Support\PrepTask;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
@@ -33,7 +42,12 @@ class ViewRecipe extends ViewRecord
      */
     public float $scale = 1;
 
-    private const array SCALES = ['0.25', '0.5', '1', '1.5', '2', '3'];
+    /**
+     * The scales to pick from, here and on the meal plan.
+     *
+     * @var list<string>
+     */
+    public const array SCALES = ['0.25', '0.5', '1', '1.5', '2', '3'];
 
     /**
      * The id of the variant being made, from the Variant action; null for the recipe as written.
@@ -92,6 +106,9 @@ class ViewRecipe extends ViewRecord
             ...Recipe::KITCHEN,
             'ingredients.ingredient.shoppingListItems',
             'variants.ingredients.ingredient.shoppingListItems',
+            'ingredients.ingredient.madeFrom',
+            'variants.ingredients.ingredient.madeFrom',
+            'makes.inventoryItems',
         ]);
     }
 
@@ -101,6 +118,7 @@ class ViewRecipe extends ViewRecord
             $this->variantAction(),
             $this->scaleAction(),
             $this->addToShoppingListAction(),
+            $this->planAction(),
             $this->madeItAction(),
             EditAction::make()
                 ->badge(fn (): ?int => $this->record->waitingNotes()->count() ?: null)
@@ -116,6 +134,65 @@ class ViewRecipe extends ViewRecord
     #[On('cook-log-updated')]
     public function refreshCookLog(): void {}
 
+    /**
+     * Put it on the meal plan, the way the page shows it (variant and scale).
+     */
+    private function planAction(): Action
+    {
+        return Action::make('plan')
+            ->label('Plan it')
+            ->icon(Heroicon::OutlinedCalendarDays)
+            ->color('gray')
+            ->modalHeading(fn (): string => 'Plan '.$this->record->name)
+            ->modalDescription(fn (): ?string => collect([
+                $this->variant() === null ? null : 'As '.$this->variant()->name,
+                $this->scale() == 1 ? null : 'scaled '.self::formatScale($this->scale()),
+            ])->filter()->join(', ') ?: null)
+            ->modalWidth(Width::Large)
+            ->modalSubmitActionLabel('Add to the plan')
+            ->fillForm(fn (): array => [
+                'planned_on' => today()->toDateString(),
+                'meal' => Meal::forCourse($this->record->course)->value,
+            ])
+            ->schema([
+                DatePicker::make('planned_on')
+                    ->label('Day')
+                    ->required(),
+                ToggleButtons::make('meal')
+                    ->options(Meal::class)
+                    ->inline()
+                    ->required(),
+                Textarea::make('note')
+                    ->rows(2)
+                    ->maxLength(1_000),
+            ])
+            ->action(function (array $data, PlanMeal $plan): void {
+                $entry = $plan->handle(
+                    CarbonImmutable::parse($data['planned_on']),
+                    $data['meal'] instanceof Meal ? $data['meal'] : Meal::from((string) $data['meal']),
+                    $this->record,
+                    $this->variant()?->name,
+                    $this->scale(),
+                    $data['note'] ?? null,
+                );
+
+                $ahead = PrepPlan::forEntry($entry->load(MealPlanEntry::KITCHEN));
+
+                Notification::make()
+                    ->title(e('Planned for '.$entry->slot()))
+                    ->body(e($ahead->isEmpty()
+                        ? 'Nothing to do ahead.'
+                        : 'Ahead: '.$ahead->map(fn (PrepTask $task): string => $task->task.' ('.mb_strtolower(MealPlan::dayLabel($task->on())).')')->join('; ').'.'))
+                    ->actions([
+                        Action::make('open')
+                            ->label('Open the meal plan')
+                            ->url(MealPlan::getUrl()),
+                    ])
+                    ->success()
+                    ->send();
+            });
+    }
+
     private function madeItAction(): Action
     {
         return Action::make('madeIt')
@@ -126,16 +203,23 @@ class ViewRecipe extends ViewRecord
             ->modalDescription('How did it turn out? You can add your thoughts later from the cook log, once the pickles have sat a few days.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Add to the cook log')
-            ->schema(CookLogsRelationManager::fields($this->record))
-            ->fillForm(fn (): array => ['cooked_on' => today()->toDateString(), 'variant' => $this->variant()?->name])
+            ->schema(fn (): array => CookLogsRelationManager::madeItFields($this->record, $this->scale()))
+            ->fillForm(fn (): array => [
+                'cooked_on' => today()->toDateString(),
+                'variant' => $this->variant()?->name,
+                ...CookLogsRelationManager::batchDefaults($this->record, $this->variant()?->name, $this->scale()),
+            ])
             ->action(function (array $data): void {
-                $this->record->cookLogs()->create($data);
+                $this->record->cookLogs()->create(CookLogsRelationManager::logData($data));
+                $putAway = CookLogsRelationManager::putBatchAway($this->record, $data);
 
                 Notification::make()
                     ->title('Added to the cook log')
+                    ->body($putAway === null ? null : e($putAway))
                     ->success()
                     ->send();
 
+                $this->record->load('makes.inventoryItems');
                 $this->dispatch('cook-log-updated');
             });
     }
