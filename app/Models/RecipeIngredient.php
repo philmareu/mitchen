@@ -25,6 +25,8 @@ use Illuminate\Support\Str;
  *
  * The lines of a substitute (`substitute_id`) and a variant's changes (`variant_id`, where
  * `is_left_out` means the variant goes without it) are RecipeIngredients too, in the same recipe.
+ * So are a saved meal's own lines (`saved_meal_id`: the spaghetti, the bacon and eggs), which
+ * belong to no recipe.
  */
 #[Fillable(['name', 'quantity', 'note', 'is_optional', 'is_left_out', 'sort'])]
 class RecipeIngredient extends Model
@@ -92,6 +94,16 @@ class RecipeIngredient extends Model
     }
 
     /**
+     * The saved meal this is a line of; null for a recipe's lines.
+     *
+     * @return BelongsTo<SavedMeal, $this>
+     */
+    public function savedMeal(): BelongsTo
+    {
+        return $this->belongsTo(SavedMeal::class);
+    }
+
+    /**
      * @return BelongsTo<Ingredient, $this>
      */
     public function ingredient(): BelongsTo
@@ -152,7 +164,7 @@ class RecipeIngredient extends Model
      */
     public function substitutes(): Collection
     {
-        if ($this->ingredient_id === null || $this->substitute_id !== null) {
+        if ($this->ingredient_id === null || $this->substitute_id !== null || $this->recipe === null) {
             return new Collection;
         }
 

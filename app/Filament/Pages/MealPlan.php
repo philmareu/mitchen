@@ -4,17 +4,21 @@ namespace App\Filament\Pages;
 
 use App\Actions\AddToShoppingList;
 use App\Actions\FinishPrepTask;
+use App\Actions\LogMeal;
 use App\Actions\PlanMeal;
 use App\Enums\Meal;
 use App\Enums\Readiness;
 use App\Filament\Resources\Recipes\Pages\ViewRecipe;
 use App\Filament\Resources\Recipes\RelationManagers\CookLogsRelationManager;
+use App\Filament\Resources\SavedMeals\SavedMealResource;
 use App\Models\Ingredient;
 use App\Models\MealPlanEntry;
 use App\Models\Recipe;
 use App\Models\RecipeVariant;
+use App\Models\SavedMeal;
 use App\Support\PrepPlan;
 use App\Support\PrepTask;
+use App\Support\StoreCost;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -56,7 +60,7 @@ class MealPlan extends Page
 
     protected static ?string $title = 'Meal plan';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     protected string $view = 'filament.pages.meal-plan';
 
@@ -87,9 +91,15 @@ class MealPlan extends Page
         return $this->firstDay()->addDays(self::DAYS - 1);
     }
 
+    /**
+     * The days shown, and about what their meals still take at the store.
+     */
     public function getSubheading(): string
     {
-        return $this->firstDay()->format('D, M j').' – '.$this->lastDay()->format('D, M j');
+        $cost = StoreCost::forEntries($this->entries())->label();
+
+        return $this->firstDay()->format('D, M j').' – '.$this->lastDay()->format('D, M j')
+            .($cost === null ? '' : ' · At the store: '.lcfirst($cost));
     }
 
     /**
@@ -104,6 +114,27 @@ class MealPlan extends Page
             $day->isAfter(today()) && $day->isBefore(today()->addDays(7)) => $day->format('D'),
             default => $day->format('D, M j'),
         };
+    }
+
+    /**
+     * "Planned for Thu dinner", with what there is to do ahead and a link to the plan: for
+     * planning from a recipe's or a meal's own page.
+     */
+    public static function plannedNotification(MealPlanEntry $entry): Notification
+    {
+        $ahead = PrepPlan::forEntry($entry->load(MealPlanEntry::KITCHEN));
+
+        return Notification::make()
+            ->title(e('Planned for '.$entry->slot()))
+            ->body(e($ahead->isEmpty()
+                ? 'Nothing to do ahead.'
+                : 'Ahead: '.$ahead->map(fn (PrepTask $task): string => $task->task.' ('.mb_strtolower(self::dayLabel($task->on())).')')->join('; ').'.'))
+            ->actions([
+                Action::make('open')
+                    ->label('Open the meal plan')
+                    ->url(self::getUrl()),
+            ])
+            ->success();
     }
 
     /**
@@ -190,7 +221,7 @@ class MealPlan extends Page
     {
         return $action
             ->modalHeading('Plan a meal')
-            ->modalDescription('A recipe, or just words: leftovers, out for pizza. Leaving a meal open is fine too.')
+            ->modalDescription('One of your meals, a recipe, or just words: leftovers, out for pizza. Leaving a meal open is fine too.')
             ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('Add to the plan')
             ->fillForm(function (array $arguments): array {
@@ -210,7 +241,11 @@ class MealPlan extends Page
                 $entry = $plan->handle(
                     CarbonImmutable::parse($data['planned_on']),
                     self::meal($data['meal']),
-                    filled($data['recipe_id'] ?? null) ? Recipe::query()->findOrFail($data['recipe_id']) : trim((string) $data['name']),
+                    match (true) {
+                        filled($data['saved_meal_id'] ?? null) => SavedMeal::query()->findOrFail($data['saved_meal_id']),
+                        filled($data['recipe_id'] ?? null) => Recipe::query()->findOrFail($data['recipe_id']),
+                        default => trim((string) $data['name']),
+                    },
                     $data['variant'] ?? null,
                     (float) ($data['scale'] ?? 1),
                     $data['note'] ?? null,
@@ -235,6 +270,7 @@ class MealPlan extends Page
             ->fillForm(fn (array $arguments): array => ($entry = $this->entry($arguments)) === null ? [] : [
                 'planned_on' => $entry->planned_on->toDateString(),
                 'meal' => $entry->meal->value,
+                'saved_meal_id' => $entry->saved_meal_id,
                 'recipe_id' => $entry->recipe_id,
                 'name' => $entry->name,
                 'variant' => $entry->recipeVariant()?->name,
@@ -266,6 +302,7 @@ class MealPlan extends Page
                 $plan->change($entry, [
                     'planned_on' => CarbonImmutable::parse($data['planned_on']),
                     'meal' => self::meal($data['meal']),
+                    'saved_meal_id' => filled($data['saved_meal_id'] ?? null) ? (int) $data['saved_meal_id'] : null,
                     'recipe_id' => filled($data['recipe_id'] ?? null) ? (int) $data['recipe_id'] : null,
                     'name' => $data['name'] ?? null,
                     'variant' => $data['variant'] ?? null,
@@ -281,23 +318,47 @@ class MealPlan extends Page
     }
 
     /**
-     * "Made it" for a planned recipe: adds to its cook log, which marks the entry as made.
+     * "Made it" for a planned recipe: adds to its cook log, which marks the entry as made. For
+     * a saved meal, the entry is marked and the recipes ticked go in their cook logs (LogMeal).
      */
     public function madeItAction(): Action
     {
         return Action::make('madeIt')
             ->modalHeading(fn (array $arguments): string => 'Made '.($this->entry($arguments)?->title() ?? 'it'))
-            ->modalDescription('How did it turn out? You can add your thoughts later from the recipe\'s cook log.')
+            ->modalDescription(fn (array $arguments): string => $this->entry($arguments)?->savedMeal === null
+                ? 'How did it turn out? You can add your thoughts later from the recipe\'s cook log.'
+                : 'The rotation goes by when you last had it.')
             ->modalWidth(Width::Large)
-            ->modalSubmitActionLabel('Add to the cook log')
-            ->schema(fn (array $arguments): array => ($entry = $this->entry($arguments))?->recipe === null ? [] : CookLogsRelationManager::madeItFields($entry->recipe, $entry->scale))
-            ->fillForm(fn (array $arguments): array => ($entry = $this->entry($arguments))?->recipe === null ? [] : [
-                'cooked_on' => ($madeOn = $entry->planned_on->isAfter(today()) ? today() : $entry->planned_on)->toDateString(),
-                'variant' => $entry->recipeVariant()?->name,
-                ...CookLogsRelationManager::batchDefaults($entry->recipe, $entry->recipeVariant()?->name, $entry->scale, $madeOn->toDateString()),
-            ])
-            ->action(function (array $arguments, array $data): void {
+            ->modalSubmitActionLabel(fn (array $arguments): string => $this->entry($arguments)?->savedMeal === null ? 'Add to the cook log' : 'Mark as made')
+            ->schema(fn (array $arguments): array => match (true) {
+                ($entry = $this->entry($arguments)) === null => [],
+                $entry->savedMeal !== null => SavedMealResource::madeFields($entry->savedMeal),
+                $entry->recipe !== null => CookLogsRelationManager::madeItFields($entry->recipe, $entry->scale),
+                default => [],
+            })
+            ->fillForm(fn (array $arguments): array => match (true) {
+                ($entry = $this->entry($arguments)) === null => [],
+                $entry->savedMeal !== null => SavedMealResource::madeDefaults($entry->savedMeal),
+                $entry->recipe !== null => [
+                    'cooked_on' => ($madeOn = $entry->planned_on->isAfter(today()) ? today() : $entry->planned_on)->toDateString(),
+                    'variant' => $entry->recipeVariant()?->name,
+                    ...CookLogsRelationManager::batchDefaults($entry->recipe, $entry->recipeVariant()?->name, $entry->scale, $madeOn->toDateString()),
+                ],
+                default => [],
+            })
+            ->action(function (array $arguments, array $data, LogMeal $logMeal): void {
                 $entry = $this->entry($arguments);
+
+                if ($entry?->savedMeal !== null && ! $entry->isMade()) {
+                    $logMeal->handle($entry->savedMeal, $entry->planned_on, SavedMealResource::recipesMade($data), $entry);
+
+                    Notification::make()
+                        ->title(e('Marked '.$entry->title().' as made'))
+                        ->success()
+                        ->send();
+
+                    return;
+                }
 
                 if ($entry?->recipe === null || $entry->isMade()) {
                     return;
@@ -411,20 +472,32 @@ class MealPlan extends Page
                 ->options(Meal::class)
                 ->inline()
                 ->required(),
+            Select::make('saved_meal_id')
+                ->label('Meal')
+                ->options(fn (): array => self::mealOptions())
+                ->searchable()
+                ->live()
+                ->visible(fn (Get $get): bool => blank($get('recipe_id')) && SavedMeal::query()->exists())
+                ->belowContent(fn (Get $get): ?string => self::workFor(SavedMeal::query()->withKitchen()->find($get('saved_meal_id')), null, $get('planned_on'))),
             Select::make('recipe_id')
-                ->label('Recipe')
+                ->label(fn (): string => SavedMeal::query()->exists() ? 'Or a recipe' : 'Recipe')
                 ->options(fn (): array => self::recipeOptions())
                 ->searchable()
                 ->live()
                 ->afterStateUpdated(fn (Set $set) => $set('variant', null))
-                ->requiredWithout('name')
-                ->validationMessages(['required_without' => 'Pick a recipe, or say what it is below.'])
-                ->belowContent(fn (Get $get): ?string => self::workFor($get('recipe_id'), $get('variant'), $get('planned_on'))),
+                ->requiredWithoutAll(['name', 'saved_meal_id'])
+                ->validationMessages(['required_without_all' => 'Pick a meal or a recipe, or say what it is below.'])
+                ->hidden(fn (Get $get): bool => filled($get('saved_meal_id')))
+                ->belowContent(fn (Get $get): ?string => self::workFor(
+                    Recipe::query()->with([...Recipe::KITCHEN, ...Recipe::PRICES, 'ingredients.ingredient.shoppingListItems', 'variants.ingredients.ingredient.shoppingListItems'])->find($get('recipe_id')),
+                    $get('variant'),
+                    $get('planned_on'),
+                )),
             TextInput::make('name')
                 ->label('Or just say what')
                 ->placeholder('Leftovers, out for pizza, wing it')
                 ->maxLength(255)
-                ->hidden(fn (Get $get): bool => filled($get('recipe_id'))),
+                ->hidden(fn (Get $get): bool => filled($get('recipe_id')) || filled($get('saved_meal_id'))),
             Select::make('variant')
                 ->options(fn (Get $get): array => self::variants($get('recipe_id')))
                 ->placeholder('As written')
@@ -434,7 +507,7 @@ class MealPlan extends Page
                 ->label('How much')
                 ->options(fn (Get $get): array => self::scaleOptions($get('recipe_id'), $get('scale')))
                 ->selectablePlaceholder(false)
-                ->visible(fn (Get $get): bool => filled($get('recipe_id'))),
+                ->visible(fn (Get $get): bool => filled($get('recipe_id')) || filled($get('saved_meal_id'))),
             Textarea::make('note')
                 ->rows(2)
                 ->maxLength(1_000)
@@ -462,32 +535,57 @@ class MealPlan extends Page
     }
 
     /**
-     * What picking this recipe for that day takes: what's missing and what to do ahead.
+     * The cook's meals: the rotation first, the one had longest ago leading, then the rest.
+     *
+     * @return array<string, array<int, string>>
      */
-    private static function workFor(mixed $recipeId, mixed $variant, mixed $plannedOn): ?string
+    private static function mealOptions(): array
     {
-        $recipe = blank($recipeId) ? null : Recipe::query()
-            ->with([...Recipe::KITCHEN, 'ingredients.ingredient.shoppingListItems', 'variants.ingredients.ingredient.shoppingListItems'])
-            ->find($recipeId);
+        return SavedMeal::query()
+            ->withLastHad()
+            ->orderByDesc('in_rotation')
+            ->longestSinceHad()
+            ->get()
+            ->groupBy(fn (SavedMeal $meal): string => $meal->in_rotation ? 'Your rotation' : 'Other meals')
+            ->map(fn (Collection $meals): array => $meals
+                ->mapWithKeys(fn (SavedMeal $meal): array => [$meal->id => $meal->name.' · '.(($lastHad = $meal->lastHadOn()) === null ? 'not had yet' : 'last had '.$lastHad->format('M j'))])
+                ->all())
+            ->all();
+    }
 
-        if ($recipe === null) {
+    /**
+     * What picking this recipe or meal for that day takes: what's missing, how long it takes,
+     * about what it costs at the store and what to do ahead.
+     */
+    private static function workFor(Recipe|SavedMeal|null $what, mixed $variant, mixed $plannedOn): ?string
+    {
+        if ($what === null) {
             return null;
         }
 
         $entry = (new MealPlanEntry([
             'planned_on' => filled($plannedOn) ? (string) $plannedOn : today()->toDateString(),
             'variant' => filled($variant) ? (string) $variant : null,
-        ]))->setRelation('recipe', $recipe);
+        ]))
+            ->setRelation('recipe', $what instanceof Recipe ? $what : null)
+            ->setRelation('savedMeal', $what instanceof SavedMeal ? $what : null);
 
-        $shortfall = $recipe->shortfall($entry->recipeVariant());
+        $shortfall = $entry->shortfall();
+
+        if ($shortfall === null) {
+            return null;
+        }
+
         $tasks = PrepPlan::forEntry($entry);
 
         return collect([
             $shortfall->readiness()->getLabel().($shortfall->describe() === '' ? '.' : ': '.$shortfall->describe().'.'),
+            ($time = $entry->timeLabel()) === null ? null : ucfirst($time).'.',
+            ($cost = $entry->storeCost()->label()) === null ? null : 'At the store: '.lcfirst($cost).'.',
             $tasks->isEmpty()
                 ? 'Nothing to do ahead.'
                 : 'Ahead: '.$tasks->map(fn (PrepTask $task): string => $task->task.' ('.mb_strtolower(self::dayLabel($task->on())).')')->join('; ').'.',
-        ])->join(' ');
+        ])->filter()->join(' ');
     }
 
     /**

@@ -97,6 +97,8 @@ class GetRecipe extends Tool
             'diets' => $recipe->diets ?? [],
             'tags' => $recipe->tags ?? [],
             'servings' => $recipe->servings,
+            'hands_on_minutes' => $recipe->hands_on_minutes,
+            'total_minutes' => $recipe->total_minutes,
             'scale' => $scale,
             'made_as' => $variant?->name,
             'version' => $recipe->version,

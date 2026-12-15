@@ -66,16 +66,37 @@ final readonly class RecipeShortfall
     }
 
     /**
-     * Missing ingredients to buy (not the ones the cook makes, or some already ripening) that
-     * aren't on the shopping list yet.
+     * Missing ingredients that come from the store: not the ones the cook makes, or some
+     * already there and ripening.
+     *
+     * @return Collection<int, RecipeIngredient>
+     */
+    public function fromStore(): Collection
+    {
+        return $this->ingredients
+            ->reject(fn (RecipeIngredient $line): bool => $line->ingredient?->isHomemade() || $line->readyOn() !== null)
+            ->values();
+    }
+
+    /**
+     * Missing ingredients to buy (fromStore()) that aren't on the shopping list yet.
      *
      * @return Collection<int, RecipeIngredient>
      */
     public function toBuy(): Collection
     {
-        return $this->ingredients
-            ->reject(fn (RecipeIngredient $line): bool => $line->ingredient?->isHomemade() || $line->readyOn() !== null || $line->isOnShoppingList())
+        return $this->fromStore()
+            ->reject(fn (RecipeIngredient $line): bool => $line->isOnShoppingList())
             ->values();
+    }
+
+    /**
+     * About what the missing ingredients come to at the store, on the list already or not.
+     * The lines' ingredients need `lastPaid` loaded (Recipe::PRICES).
+     */
+    public function storeCost(float $scale = 1): StoreCost
+    {
+        return StoreCost::forLines($this->fromStore(), $scale);
     }
 
     /**

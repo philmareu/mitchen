@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Meal;
 use App\Models\Builders\MealPlanEntryBuilder;
 use App\Support\RecipeShortfall;
+use App\Support\StoreCost;
 use Database\Factories\MealPlanEntryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
@@ -14,17 +15,20 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Something planned for a meal on a day: a recipe (made as one of its variants, scaled) or
- * just words ("Leftovers", "Out for pizza"). A meal can have several (tacos, rice and a salsa),
- * and a day's meal with none is simply open: the plan is an outline, not a schedule.
+ * Something planned for a meal on a day: a recipe (made as one of its variants, scaled), a
+ * saved meal (several recipes and plain ingredients had together: "Spaghetti night") or just
+ * words ("Leftovers", "Out for pizza"). A meal can have several (tacos, rice and a salsa), and
+ * a day's meal with none is simply open: the plan is an outline, not a schedule.
  *
- * A recipe's entry knows what it's missing (shortfall()) and is what the prep tasks are for
- * (PrepPlan). The recipe's ahead-of-time tasks done for it are kept in `prep_done`, as written.
- * Once the recipe is logged as made on its day, the entry points at that cook log.
+ * A recipe's or saved meal's entry knows what it's missing (shortfall()) and is what the prep
+ * tasks are for (PrepPlan). The recipes' ahead-of-time tasks done for it are kept in
+ * `prep_done`, as written. Once the recipe is logged as made on its day, the entry points at
+ * that cook log; a saved meal has no cook log of its own, so its entry keeps when it was
+ * marked as made (`made_at`), and those entries are the saved meal's history.
  *
  * @property list<string>|null $prep_done
  */
-#[Fillable(['planned_on', 'meal', 'recipe_id', 'name', 'variant', 'scale', 'note', 'sort'])]
+#[Fillable(['planned_on', 'meal', 'recipe_id', 'saved_meal_id', 'name', 'variant', 'scale', 'note', 'sort'])]
 #[UseEloquentBuilder(MealPlanEntryBuilder::class)]
 class MealPlanEntry extends Model
 {
@@ -32,17 +36,30 @@ class MealPlanEntry extends Model
     use HasFactory;
 
     /**
-     * What to eager load to say what its recipe is missing and what to do ahead.
+     * What to eager load to say what its recipe or saved meal is missing and what to do ahead.
      *
      * @var list<string>
      */
     public const array KITCHEN = [
         'recipe.ingredients.ingredient.inventoryItems',
         'recipe.ingredients.ingredient.shoppingListItems',
+        'recipe.ingredients.ingredient.lastPaid',
         'recipe.substitutes.ingredients.ingredient.inventoryItems',
         'recipe.variants.ingredients.ingredient.inventoryItems',
         'recipe.variants.ingredients.ingredient.shoppingListItems',
+        'recipe.variants.ingredients.ingredient.lastPaid',
         'recipe.equipment',
+        'savedMeal.ingredients.ingredient.inventoryItems',
+        'savedMeal.ingredients.ingredient.shoppingListItems',
+        'savedMeal.ingredients.ingredient.lastPaid',
+        'savedMeal.recipes.recipe.ingredients.ingredient.inventoryItems',
+        'savedMeal.recipes.recipe.ingredients.ingredient.shoppingListItems',
+        'savedMeal.recipes.recipe.ingredients.ingredient.lastPaid',
+        'savedMeal.recipes.recipe.substitutes.ingredients.ingredient.inventoryItems',
+        'savedMeal.recipes.recipe.variants.ingredients.ingredient.inventoryItems',
+        'savedMeal.recipes.recipe.variants.ingredients.ingredient.shoppingListItems',
+        'savedMeal.recipes.recipe.variants.ingredients.ingredient.lastPaid',
+        'savedMeal.recipes.recipe.equipment',
     ];
 
     /**
@@ -55,7 +72,14 @@ class MealPlanEntry extends Model
     protected static function booted(): void
     {
         static::saving(function (MealPlanEntry $entry): void {
-            if ($entry->recipe_id === null) {
+            // One thing at a time: whichever of the recipe and the saved meal was just set stays.
+            if ($entry->recipe_id !== null && $entry->saved_meal_id !== null) {
+                $entry->isDirty('recipe_id') && ! $entry->isDirty('saved_meal_id')
+                    ? $entry->savedMeal()->dissociate()
+                    : $entry->recipe()->dissociate();
+            }
+
+            if ($entry->recipe_id === null && $entry->saved_meal_id === null) {
                 $entry->name = trim((string) $entry->name);
                 $entry->variant = null;
                 $entry->scale = 1;
@@ -79,6 +103,7 @@ class MealPlanEntry extends Model
             'meal' => Meal::class,
             'scale' => 'float',
             'prep_done' => 'array',
+            'made_at' => 'datetime',
         ];
     }
 
@@ -88,6 +113,14 @@ class MealPlanEntry extends Model
     public function recipe(): BelongsTo
     {
         return $this->belongsTo(Recipe::class);
+    }
+
+    /**
+     * @return BelongsTo<SavedMeal, $this>
+     */
+    public function savedMeal(): BelongsTo
+    {
+        return $this->belongsTo(SavedMeal::class);
     }
 
     /**
@@ -101,11 +134,11 @@ class MealPlanEntry extends Model
     }
 
     /**
-     * The recipe's name, or the words typed instead of one.
+     * The recipe's or saved meal's name, or the words typed instead of one.
      */
     public function title(): string
     {
-        return $this->recipe->name ?? (string) $this->name;
+        return $this->recipe->name ?? $this->savedMeal->name ?? (string) $this->name;
     }
 
     /**
@@ -122,41 +155,96 @@ class MealPlanEntry extends Model
 
     public function isMade(): bool
     {
-        return $this->cook_log_id !== null;
+        return $this->cook_log_id !== null || $this->made_at !== null;
     }
 
     /**
-     * It was made: point at the cook log entry.
+     * It was made: point at the cook log entry, or for a saved meal, which has none, keep when.
      */
-    public function markMade(CookLog $log): void
+    public function markMade(?CookLog $log = null): void
     {
-        $this->cookLog()->associate($log)->save();
+        $log === null ? $this->made_at = now() : $this->cookLog()->associate($log);
+
+        $this->save();
     }
 
     /**
-     * A recipe still to be made, today or later: what prep tasks and shopping are worked out for.
+     * A recipe or saved meal still to be made, today or later: what prep tasks and shopping
+     * are worked out for.
      */
     public function isToMake(): bool
     {
-        return $this->recipe !== null && ! $this->isMade() && ! $this->planned_on->isBefore(today());
+        return ($this->recipe !== null || $this->savedMeal !== null) && ! $this->isMade() && ! $this->planned_on->isBefore(today());
     }
 
     /**
-     * The recipe's ingredient lines, made the planned way. Empty without a recipe.
+     * The ingredient lines it takes: the recipe's, made the planned way, or everything the
+     * saved meal's recipes and its own lines call for. Empty for just words.
      *
      * @return Collection<int, RecipeIngredient>
      */
     public function lines(): Collection
     {
-        return $this->recipe?->linesFor($this->recipeVariant()) ?? new Collection;
+        return $this->recipe?->linesFor($this->recipeVariant()) ?? $this->savedMeal?->lines() ?? new Collection;
     }
 
     /**
-     * What the recipe needs that the kitchen hasn't got, made the planned way; null without a recipe.
+     * What it needs that the kitchen hasn't got, made the planned way; null for just words.
      */
     public function shortfall(): ?RecipeShortfall
     {
-        return $this->recipe?->shortfall($this->recipeVariant());
+        return $this->recipe?->shortfall($this->recipeVariant()) ?? $this->savedMeal?->shortfall();
+    }
+
+    /**
+     * The missing lines to buy: the ones from the store (storeLines()) that aren't on the
+     * shopping list yet.
+     *
+     * @return Collection<int, RecipeIngredient>
+     */
+    public function linesToBuy(): Collection
+    {
+        return $this->storeLines()
+            ->reject(fn (RecipeIngredient $line): bool => $line->isOnShoppingList())
+            ->values();
+    }
+
+    /**
+     * The missing lines that come from the store, on the shopping list already or not: for a
+     * saved meal every line, so what two of its recipes both call for adds up.
+     *
+     * @return Collection<int, RecipeIngredient>
+     */
+    public function storeLines(): Collection
+    {
+        return $this->savedMeal?->storeLines() ?? $this->shortfall()?->fromStore() ?? new Collection;
+    }
+
+    /**
+     * About what it still takes at the store, made at its scale.
+     */
+    public function storeCost(): StoreCost
+    {
+        return StoreCost::forLines($this->storeLines(), $this->scale);
+    }
+
+    /**
+     * What to do before the day, from the recipe or the saved meal's recipes, earliest first.
+     *
+     * @return list<array{task: string, days_before: int}>
+     */
+    public function prepAhead(): array
+    {
+        return $this->recipe?->prepAhead() ?? $this->savedMeal?->prepAhead() ?? [];
+    }
+
+    /**
+     * How long the recipe or saved meal takes ("25 min hands-on · 1 hr total"); null when it
+     * doesn't say, and for just words.
+     */
+    public function timeLabel(): ?string
+    {
+        return $this->recipe?->timeLabel() ?? $this->savedMeal?->timeLabel();
     }
 
     /**

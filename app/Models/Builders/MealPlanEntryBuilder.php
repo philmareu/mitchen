@@ -33,14 +33,23 @@ class MealPlanEntryBuilder extends Builder
     }
 
     /**
-     * Recipes still to be made, today or later.
+     * Recipes and saved meals still to be made, today or later.
      */
     public function toMake(): static
     {
         return $this
-            ->whereNotNull('recipe_id')
+            ->where(fn (self $query) => $query->whereNotNull('recipe_id')->orWhereNotNull('saved_meal_id'))
             ->whereNull('cook_log_id')
+            ->whereNull('made_at')
             ->whereDate('planned_on', '>=', today()->toDateString());
+    }
+
+    /**
+     * Marked as made: its recipe was logged, or its saved meal was had.
+     */
+    public function made(): static
+    {
+        return $this->where(fn (self $query) => $query->whereNotNull('cook_log_id')->orWhereNotNull('made_at'));
     }
 
     /**

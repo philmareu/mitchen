@@ -2,7 +2,9 @@
 
 use App\Enums\IngredientCategory;
 use App\Models\Ingredient;
+use App\Models\PurchaseItem;
 use App\Models\Recipe;
+use App\Models\SavedMeal;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -39,6 +41,38 @@ function homemadeStaple(string $name = 'Pickled red onions', array $ingredient =
         'batch' => '1 pint',
         ...$ingredient,
     ]);
+}
+
+/**
+ * "Spaghetti night", one of the cook's meals and in the rotation: the sauce recipe (a pound of
+ * ground beef, a can of crushed tomatoes), the meatball recipe (half a pound more ground beef)
+ * and, as its own lines, a pound of spaghetti and maybe Parmesan. None of it is in the kitchen yet.
+ *
+ * @param  array<string, mixed>  $meal
+ */
+function spaghettiNight(array $meal = []): SavedMeal
+{
+    $sauce = Recipe::factory()->create(['name' => 'Spaghetti sauce']);
+    $sauce->ingredients()->create(['name' => 'Ground beef', 'quantity' => '1 lb', 'sort' => 0]);
+    $sauce->ingredients()->create(['name' => 'Crushed tomatoes', 'quantity' => '1 can', 'sort' => 1]);
+
+    $meatballs = Recipe::factory()->create(['name' => 'Meatballs']);
+    $meatballs->ingredients()->create(['name' => 'Ground beef', 'quantity' => '8 oz']);
+
+    $night = SavedMeal::factory()->of($sauce, $meatballs)->create(['name' => 'Spaghetti night', ...$meal]);
+    $night->ingredients()->create(['name' => 'Spaghetti', 'quantity' => '1 lb', 'sort' => 0]);
+    $night->ingredients()->create(['name' => 'Parmesan', 'is_optional' => true, 'sort' => 1]);
+
+    return $night;
+}
+
+/**
+ * What some of an ingredient cost the last time it was bought: the line of a purchase. The
+ * ingredient has to be in the catalog already for the line to be linked to it.
+ */
+function paid(string $name, string $quantity, ?float $price): PurchaseItem
+{
+    return PurchaseItem::factory()->create(['name' => $name, 'quantity' => $quantity, 'price' => $price]);
 }
 
 /**

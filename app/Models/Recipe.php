@@ -8,6 +8,7 @@ use App\Enums\Diet;
 use App\Enums\Protein;
 use App\Models\Builders\RecipeBuilder;
 use App\Models\Concerns\OwnsPhotos;
+use App\Support\Minutes;
 use App\Support\RecipeShortfall;
 use Database\Factories\RecipeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -29,9 +30,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * `prep_ahead` is what has to be started before the day it's made (brine the chicken the day
  * before, start the slow cooker that morning): the meal plan turns it into tasks on the right days.
  *
+ * `hands_on_minutes` is how long it keeps the cook busy and `total_minutes` how long from
+ * starting to the table, as the card says them. They describe it too, and aren't versioned.
+ *
  * @property array<int|string, mixed>|null $prep_ahead
  */
-#[Fillable(['name', 'source', 'cuisine', 'course', 'protein', 'diets', 'tags', 'servings', 'steps', 'prep_ahead', 'notes', 'photos'])]
+#[Fillable(['name', 'source', 'cuisine', 'course', 'protein', 'diets', 'tags', 'servings', 'hands_on_minutes', 'total_minutes', 'steps', 'prep_ahead', 'notes', 'photos'])]
 #[UseEloquentBuilder(RecipeBuilder::class)]
 class Recipe extends Model
 {
@@ -51,6 +55,11 @@ class Recipe extends Model
     public const int MAX_DAYS_BEFORE = 60;
 
     /**
+     * The longest a time can be: a week, for something that cures or ferments.
+     */
+    public const int MAX_MINUTES = 10_080;
+
+    /**
      * What to eager load to say what's on hand for it.
      *
      * @var list<string>
@@ -60,6 +69,17 @@ class Recipe extends Model
         'substitutes.ingredients.ingredient.inventoryItems',
         'variants.ingredients.ingredient.inventoryItems',
         'equipment',
+    ];
+
+    /**
+     * What to eager load, with KITCHEN, to say what the missing ingredients cost at the store
+     * (RecipeShortfall::storeCost()).
+     *
+     * @var list<string>
+     */
+    public const array PRICES = [
+        'ingredients.ingredient.lastPaid',
+        'variants.ingredients.ingredient.lastPaid',
     ];
 
     /**
@@ -177,11 +197,31 @@ class Recipe extends Model
             'diets' => 'array',
             'tags' => 'array',
             'servings' => 'integer',
+            'hands_on_minutes' => 'integer',
+            'total_minutes' => 'integer',
             'steps' => 'array',
             'prep_ahead' => 'array',
             'photos' => 'array',
             'version' => 'integer',
         ];
+    }
+
+    /**
+     * "25 min hands-on · 1 hr 10 min total"; null when the recipe doesn't say.
+     */
+    public function timeLabel(): ?string
+    {
+        return Minutes::describe($this->hands_on_minutes, $this->total_minutes);
+    }
+
+    /**
+     * The same as a line and what goes under it, for a table.
+     *
+     * @return array{string|null, string|null}
+     */
+    public function timeLines(): array
+    {
+        return Minutes::lines($this->hands_on_minutes, $this->total_minutes);
     }
 
     /**

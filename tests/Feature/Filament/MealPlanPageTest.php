@@ -81,7 +81,7 @@ it('plans a recipe for the meal that was clicked', function () {
 it('plans just words, and needs a recipe or words', function () {
     livewire(MealPlan::class)
         ->callAction(TestAction::make('plan')->arguments(['date' => '2026-12-08', 'meal' => 'dinner']), ['name' => ''])
-        ->assertHasFormErrors(['recipe_id' => 'required_without'])
+        ->assertHasFormErrors(['recipe_id' => 'required_without_all'])
         ->setActionData(['name' => 'Out for pizza'])
         ->callMountedAction()
         ->assertHasNoFormErrors();

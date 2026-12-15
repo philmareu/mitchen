@@ -102,6 +102,48 @@ it('finds recipes by cuisine, course, main protein, diet and tag, and lists the 
         ->assertStructuredContent(fn (AssertableJson $json) => $json->where('recipes', fn ($recipes) => collect($recipes)->pluck('name')->all() === ['Huevos rancheros'])->etc());
 });
 
+it('says how long each recipe takes and finds the ones that keep the cook busy no longer than asked', function () {
+    ($this->recipe)('Quesadillas', [])->update(['hands_on_minutes' => 15, 'total_minutes' => 15]);
+    ($this->recipe)('Pot roast', [])->update(['hands_on_minutes' => 30, 'total_minutes' => 240]);
+    ($this->recipe)('Lasagna', [])->update(['hands_on_minutes' => 60, 'total_minutes' => 120]);
+    $toast = ($this->recipe)('Toast', []);
+
+    MitchenServer::actingAs($this->cook)
+        ->tool(WhatToCook::class, ['hands_on_within' => 30])
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->where('recipes', fn ($recipes) => collect($recipes)->map(fn (array $recipe): array => [$recipe['name'], $recipe['hands_on_minutes'], $recipe['total_minutes']])->all() === [
+                ['Pot roast', 30, 240],
+                ['Quesadillas', 15, 15],
+            ])
+            ->etc());
+
+    MitchenServer::actingAs($this->cook)
+        ->tool(GetRecipe::class, ['recipe_id' => $toast->id])
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->where('hands_on_minutes', null)
+            ->where('total_minutes', null)
+            ->etc());
+});
+
+it('says about what each recipe\'s missing ingredients come to at the store', function () {
+    ($this->stock)('Eggs');
+    ($this->recipe)('Carnitas', [new RecipeLine('Pork shoulder', '5 lb'), new RecipeLine('Oranges', '2')]);
+    ($this->recipe)('Frittata', ['Eggs']);
+    paid('Pork shoulder', '4 lb', 15.96);
+
+    MitchenServer::actingAs($this->cook)
+        ->tool(WhatToCook::class)
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->where('recipes', fn ($recipes) => collect($recipes)->pluck('store_cost', 'name')->all() === [
+                'Frittata' => null,
+                'Carnitas' => ['about' => 31.92, 'no_price_for' => ['Oranges']],
+            ])
+            ->etc());
+});
+
 it('gives a recipe as a variant and scaled, with what\'s on hand for each line', function () {
     $recipe = ($this->recipe)(
         'Buttermilk pancakes',
@@ -197,6 +239,8 @@ it('saves a recipe in the catalog\'s names, adding what\'s new', function () {
             'diets' => ['vegetarian'],
             'tags' => ['Weekend'],
             'servings' => 4,
+            'hands_on_minutes' => 20,
+            'total_minutes' => 30,
             'ingredients' => [
                 ['name' => 'all-purpose flour', 'quantity' => '2 cups'],
                 ['name' => 'Buttermilk', 'quantity' => '2 cups', 'category' => 'dairy_and_eggs'],
@@ -229,6 +273,8 @@ it('saves a recipe in the catalog\'s names, adding what\'s new', function () {
         ->diets->toBe(['vegetarian'])
         ->tags->toBe(['Weekend'])
         ->servings->toBe(4)
+        ->hands_on_minutes->toBe(20)
+        ->total_minutes->toBe(30)
         ->steps->toBe(['Whisk the dry ingredients.', 'Fold in the buttermilk.']);
     expect($recipe->ingredients->map(fn ($line) => [$line->name, $line->quantity, $line->is_optional])->all())->toBe([
         ['All-purpose flour', '2 cups', false],

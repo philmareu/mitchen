@@ -61,6 +61,8 @@ class WhatToCook extends TableWidget
                     ->badge()
                     ->description(fn (Recipe $record): ?string => $record->closestShortfall()->summary())
                     ->wrap(),
+                RecipeResource::timeColumn(),
+                RecipeResource::storeCostColumn(),
                 TextColumn::make('cook_logs_max_cooked_on')
                     ->label('Last made')
                     ->date('M j, Y')
@@ -102,6 +104,7 @@ class WhatToCook extends TableWidget
         $query = Recipe::query()
             ->with([
                 ...Recipe::KITCHEN,
+                ...Recipe::PRICES,
                 'ingredients.ingredient.shoppingListItems',
                 'variants.ingredients.ingredient.shoppingListItems',
             ])

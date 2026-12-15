@@ -8,6 +8,7 @@ use App\Models\MealPlanEntry;
 use App\Models\Recipe;
 use App\Models\RecipeIngredient;
 use App\Models\RecipeVariant;
+use App\Models\SavedMeal;
 use App\Models\ShoppingListItem;
 use App\Support\Quantity;
 use Illuminate\Support\Collection;
@@ -79,7 +80,7 @@ class AddToShoppingList
                 continue;
             }
 
-            foreach ($entry->shortfall()?->toBuy() ?? [] as $line) {
+            foreach ($entry->linesToBuy() as $line) {
                 $key = (string) ($line->ingredient_id ?? mb_strtolower($line->name));
 
                 $needs[$key] ??= ['key' => $key, 'name' => $line->name, 'item' => $line->ingredient ?? $line->name, 'amounts' => [], 'for' => []];
@@ -111,6 +112,20 @@ class AddToShoppingList
             ->map(fn (array $need): string => $this->handle($need['item'], $need['quantity'])->name)
             ->values()
             ->all();
+    }
+
+    /**
+     * Add what a saved meal is missing, as if it were planned for today: each ingredient once,
+     * with what its recipes call for added up.
+     *
+     * @param  SavedMeal  $meal  Loaded with SavedMeal::KITCHEN.
+     * @return list<string> The names added.
+     */
+    public function fromMeal(SavedMeal $meal): array
+    {
+        return $this->fromPlan([
+            (new MealPlanEntry(['planned_on' => today()->toDateString(), 'meal' => $meal->meal]))->setRelation('savedMeal', $meal)->setRelation('recipe', null),
+        ]);
     }
 
     /**

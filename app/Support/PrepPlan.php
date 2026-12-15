@@ -16,7 +16,7 @@ use Illuminate\Support\Collection;
 
 /**
  * The work planned meals need before the day they're made, as tasks with the day to do them
- * (PrepTask). For each recipe still to be made, from the kitchen as it is now:
+ * (PrepTask). For each recipe or saved meal still to be made, from the kitchen as it is now:
  *
  * - an ingredient that's only in the freezer comes out ahead (Ingredient::thawDays());
  * - one that's still ripening has to be ready in time;
@@ -87,7 +87,7 @@ final class PrepPlan
             ->map(fn (RecipeIngredient $line): ?PrepTask => self::forLine($entry, $line))
             ->filter();
 
-        $fromRecipe = collect($entry->recipe->prepAhead())
+        $fromRecipe = collect($entry->prepAhead())
             ->map(fn (array $step): PrepTask => new PrepTask(
                 kind: PrepKind::DoAhead,
                 entry: $entry,

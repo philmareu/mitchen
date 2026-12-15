@@ -21,6 +21,8 @@ final readonly class RecipeDraft
      * @param  list<Diet>  $diets
      * @param  list<string>  $tags
      * @param  list<array{task: string, days_before: int}>  $prepAhead  What to do before the day it's made.
+     * @param  int|null  $handsOnMinutes  How long it keeps the cook busy.
+     * @param  int|null  $totalMinutes  How long from starting to the table.
      */
     public function __construct(
         public string $name,
@@ -38,6 +40,8 @@ final readonly class RecipeDraft
         public array $diets = [],
         public array $tags = [],
         public array $prepAhead = [],
+        public ?int $handsOnMinutes = null,
+        public ?int $totalMinutes = null,
     ) {}
 
     /**
@@ -56,6 +60,8 @@ final readonly class RecipeDraft
             'diets' => array_map(fn (Diet $diet): string => $diet->value, $this->diets),
             'tags' => $this->tags,
             'servings' => $this->servings,
+            'hands_on_minutes' => $this->handsOnMinutes,
+            'total_minutes' => $this->totalMinutes,
             'steps' => $this->steps,
             'prep_ahead' => $this->prepAhead,
             'notes' => $this->notes,

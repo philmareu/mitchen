@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Enums\Diet;
 use App\Models\Recipe;
 use App\Models\RecipeVersion;
+use App\Support\Minutes;
 use App\Support\RecipeDraft;
 use Illuminate\Support\Facades\DB;
 
@@ -43,7 +44,7 @@ class UpdateRecipe
 
     /**
      * What saving the draft would change, without saving it: the name, source, notes and how
-     * it's described (cuisine, course, main protein, diets, tags), then
+     * it's described (cuisine, course, main protein, diets, tags, how long it takes), then
      * the versioned changes (RecipeChanges). It saves inside a transaction and rolls it back,
      * so the list is exactly what handle() would record.
      *
@@ -60,6 +61,8 @@ class UpdateRecipe
             'Main protein' => [$recipe->protein?->getLabel(), $draft->protein?->getLabel()],
             'Diets' => [self::listed(array_map(fn (Diet $diet): string => $diet->getLabel(), $recipe->dietList())), self::listed(array_map(fn (Diet $diet): string => $diet->getLabel(), $draft->diets))],
             'Tags' => [self::listed($recipe->tags ?? []), self::listed($draft->tags)],
+            'Hands-on time' => [Minutes::format($recipe->hands_on_minutes), Minutes::format($draft->handsOnMinutes)],
+            'Total time' => [Minutes::format($recipe->total_minutes), Minutes::format($draft->totalMinutes)],
         ])
             ->filter(fn (array $values): bool => $values[0] !== $values[1])
             ->map(fn (array $values, string $field): string => $field === 'Notes'

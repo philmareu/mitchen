@@ -125,6 +125,34 @@ it('filters the recipes by cuisine, course, main protein, diet and tag, and show
         ->assertSee('Weeknight');
 });
 
+it('says how long a recipe takes in the list and on its page, and finds the quick ones', function () {
+    $quesadillas = Recipe::factory()->create(['name' => 'Quesadillas', 'hands_on_minutes' => 15, 'total_minutes' => 15]);
+    $roast = Recipe::factory()->create(['name' => 'Pot roast', 'hands_on_minutes' => 30, 'total_minutes' => 240]);
+    $lasagna = Recipe::factory()->create(['name' => 'Lasagna', 'hands_on_minutes' => 60, 'total_minutes' => 120]);
+    $toast = Recipe::factory()->create(['name' => 'Toast']);
+
+    livewire(ListRecipes::class)
+        ->assertTableColumnStateSet('hands_on_minutes', '30 min hands-on', $roast)
+        ->assertTableColumnHasDescription('hands_on_minutes', '4 hr total', $roast)
+        ->assertTableColumnStateSet('hands_on_minutes', '15 min', $quesadillas)
+        ->assertTableColumnStateSet('hands_on_minutes', null, $toast)
+        ->sortTable('hands_on_minutes', 'desc')
+        ->assertCanSeeTableRecords([$lasagna, $roast, $quesadillas, $toast], inOrder: true)
+        ->filterTable('quick')
+        ->assertCanSeeTableRecords([$quesadillas, $roast])
+        ->assertCanNotSeeTableRecords([$lasagna, $toast]);
+
+    livewire(ViewRecipe::class, ['record' => $roast->getRouteKey()])
+        ->assertSee('30 min hands-on')
+        ->assertSee('4 hr total');
+
+    livewire(EditRecipe::class, ['record' => $roast->getRouteKey()])
+        ->assertSchemaStateSet(['hands_on_minutes' => 30, 'total_minutes' => 240])
+        ->fillForm(['hands_on_minutes' => 0])
+        ->call('save')
+        ->assertHasFormErrors(['hands_on_minutes' => 'min']);
+});
+
 it('says on the recipe page what it takes, and what getting each ingredient takes', function () {
     Ingredient::factory()->homemade(3)->create(['name' => 'Pickled red onions']);
     $tacos = app(AddRecipe::class)->handle(new RecipeDraft(
@@ -152,6 +180,8 @@ it('adds a recipe by hand', function () {
         ->fillForm([
             'name' => 'Corn tortillas',
             'servings' => 16,
+            'hands_on_minutes' => 30,
+            'total_minutes' => 45,
             'cuisine' => 'Mexican',
             'course' => 'bread',
             'diets' => ['gluten_free', 'vegan'],
@@ -173,6 +203,7 @@ it('adds a recipe by hand', function () {
     expect($recipe)
         ->name->toBe('Corn tortillas')
         ->servings->toBe(16)
+        ->timeLabel()->toBe('30 min hands-on · 45 min total')
         ->steps->toBe(['Mix.', 'Press and cook.'])
         ->cuisine->toBe('Mexican')
         ->course->toBe(Course::Bread)
