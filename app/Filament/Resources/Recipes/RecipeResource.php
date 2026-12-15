@@ -25,6 +25,9 @@ use App\Models\RecipeEquipment;
 use App\Models\RecipeIngredient;
 use App\Models\RecipeSubstitute;
 use App\Models\RecipeVariant;
+use App\Models\SavedMeal;
+use App\Support\Minutes;
+use App\Support\StoreCost;
 use BackedEnum;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -50,6 +53,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -72,6 +76,11 @@ class RecipeResource extends Resource
     protected static ?int $navigationSort = 3;
 
     protected static ?string $recordTitleAttribute = 'name';
+
+    /**
+     * The most hands-on time the list's "Quick" filter lets through.
+     */
+    public const int QUICK_MINUTES = 30;
 
     private const string VARIANTS_DESCRIPTION = 'Ways to make it you pick before cooking: mild or hot, plain or blueberry. Name one of the ingredients to change its amount or leave it out, or a new one to add it.';
 
@@ -171,6 +180,7 @@ class RecipeResource extends Resource
                 ->minValue(1)
                 ->maxValue(999)
                 ->placeholder('4'),
+            ...self::minutesFields(),
             TextInput::make('source')
                 ->maxLength(255)
                 ->placeholder('Grandma\'s card, the back of the masa bag')
@@ -199,6 +209,63 @@ class RecipeResource extends Resource
                 ->rows(2)
                 ->placeholder('Freezes well. Dad likes extra garlic.')
                 ->columnSpanFull(),
+        ];
+    }
+
+    /**
+     * How long a recipe or a meal takes, in a table: the hands-on time with the total under it.
+     */
+    public static function timeColumn(string $name = 'time'): TextColumn
+    {
+        return TextColumn::make($name)
+            ->label('Time')
+            ->state(fn (Recipe|SavedMeal $record): ?string => $record->timeLines()[0])
+            ->description(fn (Recipe|SavedMeal $record): ?string => $record->timeLines()[1])
+            ->placeholder('—');
+    }
+
+    /**
+     * About what's missing comes to at the store, in a table, with what the figure leaves out
+     * under it: for a recipe made the way that's closest, or for a meal.
+     */
+    public static function storeCostColumn(): TextColumn
+    {
+        return TextColumn::make('cost')
+            ->label('At the store')
+            ->state(fn (Recipe|SavedMeal $record): ?string => self::storeCost($record)->about())
+            ->description(fn (Recipe|SavedMeal $record): ?string => self::storeCost($record)->plus())
+            ->placeholder('—');
+    }
+
+    private static function storeCost(Recipe|SavedMeal $record): StoreCost
+    {
+        return $record instanceof Recipe ? $record->closestShortfall()->storeCost() : $record->storeCost();
+    }
+
+    /**
+     * How long it keeps the cook busy and how long from starting to the table, for a recipe
+     * and for a meal.
+     *
+     * @return list<TextInput>
+     */
+    public static function minutesFields(): array
+    {
+        return [
+            TextInput::make('hands_on_minutes')
+                ->label('Hands-on time')
+                ->integer()
+                ->minValue(1)
+                ->maxValue(Recipe::MAX_MINUTES)
+                ->suffix('min')
+                ->placeholder('25'),
+            TextInput::make('total_minutes')
+                ->label('Total time')
+                ->integer()
+                ->minValue(1)
+                ->maxValue(Recipe::MAX_MINUTES)
+                ->suffix('min')
+                ->placeholder('70')
+                ->helperText('From starting to the table, with the simmering or baking.'),
         ];
     }
 
@@ -232,7 +299,7 @@ class RecipeResource extends Resource
      * An ingredient line's name: catalog names to pick from, and a note when the catalog hasn't
      * got it.
      */
-    private static function ingredientNameInput(): TextInput
+    public static function ingredientNameInput(): TextInput
     {
         return TextInput::make('name')
             ->required()
@@ -493,6 +560,9 @@ class RecipeResource extends Resource
                         TextEntry::make('servings')
                             ->label('Serves or makes')
                             ->placeholder('—'),
+                        TextEntry::make('time')
+                            ->state(fn (Recipe $record): ?string => $record->timeLabel())
+                            ->visible(fn (Recipe $record): bool => $record->timeLabel() !== null),
                         TextEntry::make('kind')
                             ->label('Cuisine and course')
                             ->state(fn (Recipe $record): ?string => collect([$record->cuisine, $record->course?->getLabel()])->filter()->join(' · ') ?: null)
@@ -567,6 +637,9 @@ class RecipeResource extends Resource
                     ->date('M j, Y')
                     ->placeholder('Not yet')
                     ->sortable(),
+                self::timeColumn('hands_on_minutes')
+                    ->sortable(query: fn (RecipeBuilder $query, string $direction): RecipeBuilder => $query->orderBy('hands_on_minutes', $direction))
+                    ->toggleable(),
                 TextColumn::make('servings')
                     ->label('Serves')
                     ->numeric()
@@ -575,6 +648,9 @@ class RecipeResource extends Resource
                     ->toggleable(),
             ])
             ->filters([
+                Filter::make('quick')
+                    ->label('Quick: '.Minutes::format(self::QUICK_MINUTES).' hands-on or less')
+                    ->query(fn (RecipeBuilder $query): RecipeBuilder => $query->handsOnWithin(self::QUICK_MINUTES)),
                 SelectFilter::make('cuisine')
                     ->options(fn (): array => Recipe::query()->cuisines()->mapWithKeys(fn (string $cuisine): array => [$cuisine => $cuisine])->all())
                     ->multiple(),

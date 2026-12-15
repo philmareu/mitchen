@@ -1,15 +1,21 @@
 <?php
 
 use App\Enums\Readiness;
+use App\Enums\TimeToCook;
 use App\Models\CookLog;
 use App\Models\Equipment;
+use App\Models\Household;
 use App\Models\Ingredient;
 use App\Models\InventoryItem;
+use App\Models\MealPlanEntry;
 use App\Models\Purchase;
+use App\Models\PurchaseItem;
 use App\Models\Recipe;
+use App\Models\SavedMeal;
 use App\Models\ShoppingListItem;
 use App\Models\Store;
 use App\Models\User;
+use App\Support\StoreCost;
 use Database\Seeders\DemoKitchenSeeder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +25,7 @@ use Illuminate\Support\Facades\DB;
  */
 function demoRowCounts(): array
 {
-    return collect(['users', 'ingredients', 'inventory_items', 'shopping_list_items', 'stores', 'purchases', 'purchase_items', 'equipment', 'recipes', 'recipe_ingredients', 'cook_logs'])
+    return collect(['users', 'ingredients', 'inventory_items', 'shopping_list_items', 'stores', 'purchases', 'purchase_items', 'equipment', 'recipes', 'recipe_ingredients', 'cook_logs', 'saved_meals', 'saved_meal_recipes', 'meal_plan_entries', 'households'])
         ->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->count()])
         ->all();
 }
@@ -31,12 +37,26 @@ it('loads the demo login and a kitchen at every stage, whatever the date', funct
 
     expect(Auth::attempt(['email' => DemoKitchenSeeder::EMAIL, 'password' => DemoKitchenSeeder::PASSWORD]))->toBeTrue()
         ->and(User::count())->toBe(1)
-        ->and(Ingredient::count())->toBe(40)
+        ->and(Ingredient::count())->toBe(44)
         ->and(Equipment::count())->toBe(10)
         ->and(Store::count())->toBe(2)
         ->and(ShoppingListItem::count())->toBe(2)
         ->and(Recipe::count())->toBe(8)
         ->and(Recipe::query()->readinessByKey()->unique()->values()->all())->toEqualCanonicalizing(Readiness::cases());
+
+    // The rotation, the one never had first; a plan made of meals, a recipe and words; a household.
+    expect(SavedMeal::query()->inRotation()->withLastHad()->longestSinceHad()->pluck('name')->all())->toBe(['Coconut chicken curry', 'Stew night', 'Breakfast for dinner', 'Taco night'])
+        ->and(SavedMeal::query()->where('in_rotation', false)->sole()->name)->toBe('Pancake breakfast')
+        ->and(MealPlanEntry::query()->toMake()->count())->toBe(5)
+        ->and(MealPlanEntry::query()->toMake()->whereNotNull('saved_meal_id')->count())->toBe(4)
+        ->and(Household::current())
+        ->notes->toContain('won\'t eat mushrooms')
+        ->week_time->toBe(TimeToCook::Busy)
+        ->isWeekStale()->toBeFalse();
+
+    // Everything bought is in the catalog, so the estimates have prices to go by.
+    expect(PurchaseItem::query()->whereNull('ingredient_id')->exists())->toBeFalse()
+        ->and(StoreCost::forEntries(MealPlanEntry::query()->withKitchen()->get())->amount())->toBeGreaterThan(0);
 
     // Every date counts from today: nothing was bought or cooked in the future.
     expect(Purchase::query()->whereDate('purchased_on', '>', today())->exists())->toBeFalse()

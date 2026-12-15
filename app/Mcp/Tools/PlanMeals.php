@@ -8,6 +8,7 @@ use App\Mcp\Tools\Concerns\PresentsMealPlan;
 use App\Models\MealPlanEntry;
 use App\Models\Recipe;
 use App\Models\RecipeVariant;
+use App\Models\SavedMeal;
 use App\Support\PrepPlan;
 use App\Support\PrepTask;
 use Carbon\CarbonImmutable;
@@ -22,9 +23,9 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 
 #[Description(<<<'TEXT'
-    Change the meal plan, once the cook agrees to what you read back. meals adds entries (date, meal, and a recipe_id or just a name such as "Leftovers") or, with an entry_id from get-meal-plan, changes that entry: only what you pass changes, so it can move to another day or meal, switch variant or scale, or tick off the recipe's own prep tasks (prep_done). remove takes entries off the plan. A meal can have several entries (tacos, rice, a salsa).
+    Change the meal plan, once the cook agrees to what you read back. meals adds entries (date, meal, and a saved_meal_id from list-meals, a recipe_id, or just a name such as "Leftovers") or, with an entry_id from get-meal-plan, changes that entry: only what you pass changes, so it can move to another day or meal, switch variant or scale, or tick off the recipes' own prep tasks (prep_done). remove takes entries off the plan. A meal can have several entries (tacos, rice, a salsa).
 
-    Each saved entry comes back with what its recipe is missing and the prep it needs with the day to do it, so you can tell the cook what picking it takes. Nothing is saved when anything can't be.
+    Each saved entry comes back with what it's missing and the prep it needs with the day to do it, so you can tell the cook what picking it takes. Nothing is saved when anything can't be.
     TEXT)]
 class PlanMeals extends Tool
 {
@@ -41,6 +42,7 @@ class PlanMeals extends Tool
             'meals.*.date' => ['required_without:meals.*.entry_id', 'nullable', 'date_format:Y-m-d'],
             'meals.*.meal' => ['required_without:meals.*.entry_id', 'nullable', Rule::enum(Meal::class)],
             'meals.*.recipe_id' => ['nullable', 'integer'],
+            'meals.*.saved_meal_id' => ['nullable', 'integer'],
             'meals.*.name' => ['nullable', 'string', 'max:255'],
             'meals.*.variant' => ['nullable', 'string', 'max:255'],
             'meals.*.scale' => ['nullable', 'numeric', 'min:0.1', 'max:10'],
@@ -59,7 +61,7 @@ class PlanMeals extends Tool
         }
 
         $existing = MealPlanEntry::query()
-            ->with('recipe.variants')
+            ->with(['recipe.variants', 'savedMeal.recipes.recipe'])
             ->findMany([...$remove, ...array_filter(array_column($meals, 'entry_id'))])
             ->keyBy('id');
 
@@ -110,20 +112,33 @@ class PlanMeals extends Tool
             return "There is no meal plan entry {$meal['entry_id']}. get-meal-plan lists them.";
         }
 
+        if (isset($meal['recipe_id'], $meal['saved_meal_id'])) {
+            return 'An entry is a saved meal or a recipe, not both: pass saved_meal_id or recipe_id.';
+        }
+
         $recipe = isset($meal['recipe_id']) ? Recipe::query()->with('variants')->find($meal['recipe_id']) : $entry?->recipe;
+        $savedMeal = isset($meal['saved_meal_id']) ? SavedMeal::query()->with('recipes.recipe')->find($meal['saved_meal_id']) : $entry?->savedMeal;
         $named = filled($meal['name'] ?? null);
 
         if (isset($meal['recipe_id']) && $recipe === null) {
             return "Recipe {$meal['recipe_id']} was not found. what-to-cook lists them all.";
         }
 
-        if ($entry === null && $recipe === null && ! $named) {
-            return 'Each new meal needs a recipe_id, or a name for something that isn\'t a recipe.';
+        if (isset($meal['saved_meal_id']) && $savedMeal === null) {
+            return "Saved meal {$meal['saved_meal_id']} was not found. list-meals lists them all.";
         }
 
-        if ($named && ! isset($meal['recipe_id'])) {
-            // Words take the place of a recipe.
+        if ($entry === null && $recipe === null && $savedMeal === null && ! $named) {
+            return 'Each new meal needs a saved_meal_id, a recipe_id, or a name for something that isn\'t either.';
+        }
+
+        if (isset($meal['saved_meal_id']) || ($named && ! isset($meal['recipe_id']))) {
+            // A saved meal or words take the place of a recipe.
             $recipe = null;
+        }
+
+        if (isset($meal['recipe_id']) || ($named && ! isset($meal['saved_meal_id']))) {
+            $savedMeal = null;
         }
 
         if (filled($meal['variant'] ?? null) && $this->variant($recipe, $meal['variant']) === null) {
@@ -134,13 +149,14 @@ class PlanMeals extends Tool
             };
         }
 
-        $tasks = array_column($recipe?->prepAhead() ?? [], 'task');
+        $what = $recipe ?? $savedMeal;
+        $tasks = array_column($what?->prepAhead() ?? [], 'task');
         $unknown = array_udiff($meal['prep_done'] ?? [], $tasks, fn (string $a, string $b): int => mb_strtolower(trim($a)) <=> mb_strtolower(trim($b)));
 
         if ($unknown !== []) {
             return $tasks === []
-                ? ($recipe === null ? 'Only a recipe has prep tasks to tick off.' : "{$recipe->name} has nothing to do ahead. Thawing is recorded with update-kitchen.")
-                : "{$recipe->name} has these to do ahead: ".implode('; ', $tasks).'. Thawing is recorded with update-kitchen.';
+                ? ($what === null ? 'Only a recipe or a saved meal has prep tasks to tick off.' : "{$what->name} has nothing to do ahead. Thawing is recorded with update-kitchen.")
+                : "{$what->name} has these to do ahead: ".implode('; ', $tasks).'. Thawing is recorded with update-kitchen.';
         }
 
         return null;
@@ -152,12 +168,13 @@ class PlanMeals extends Tool
     private function save(array $meal, ?MealPlanEntry $entry, PlanMeal $plan): MealPlanEntry
     {
         $recipe = isset($meal['recipe_id']) ? Recipe::query()->findOrFail($meal['recipe_id']) : null;
+        $savedMeal = isset($meal['saved_meal_id']) ? SavedMeal::query()->findOrFail($meal['saved_meal_id']) : null;
 
         if ($entry === null) {
             $entry = $plan->handle(
                 CarbonImmutable::createFromFormat('!Y-m-d', $meal['date']),
                 Meal::from($meal['meal']),
-                $recipe ?? trim((string) $meal['name']),
+                $recipe ?? $savedMeal ?? trim((string) $meal['name']),
                 $meal['variant'] ?? null,
                 (float) ($meal['scale'] ?? 1),
                 $meal['note'] ?? null,
@@ -167,8 +184,9 @@ class PlanMeals extends Tool
                 ...isset($meal['date']) ? ['planned_on' => CarbonImmutable::createFromFormat('!Y-m-d', $meal['date'])] : [],
                 ...isset($meal['meal']) ? ['meal' => Meal::from($meal['meal'])] : [],
                 ...match (true) {
-                    $recipe !== null => ['recipe_id' => $recipe->id],
-                    filled($meal['name'] ?? null) => ['recipe_id' => null, 'name' => trim($meal['name'])],
+                    $recipe !== null => ['recipe_id' => $recipe->id, 'saved_meal_id' => null],
+                    $savedMeal !== null => ['recipe_id' => null, 'saved_meal_id' => $savedMeal->id],
+                    filled($meal['name'] ?? null) => ['recipe_id' => null, 'saved_meal_id' => null, 'name' => trim($meal['name'])],
                     default => [],
                 },
                 ...array_key_exists('variant', $meal) ? ['variant' => $meal['variant']] : [],
@@ -202,12 +220,13 @@ class PlanMeals extends Tool
                     'entry_id' => $schema->integer()->description('An entry to change, from get-meal-plan. Leave out to add one.'),
                     'date' => $schema->string()->format('date')->description('The day. Required for a new entry.'),
                     'meal' => $schema->string()->enum(Meal::class)->description('Which meal. other is anything else: a snack, a dessert, a batch made ahead. Required for a new entry.'),
+                    'saved_meal_id' => $schema->integer()->description('One of the cook\'s meals, by id from list-meals: planned as one entry with all its recipes.'),
                     'recipe_id' => $schema->integer()->description('The recipe, by id from what-to-cook or get-recipe.'),
-                    'name' => $schema->string()->description('Words instead of a recipe: "Leftovers", "Out for pizza".'),
+                    'name' => $schema->string()->description('Words instead of a saved meal or a recipe: "Leftovers", "Out for pizza".'),
                     'variant' => $schema->string()->description('The recipe\'s variant to make, by name. Leave out for the recipe as written.'),
                     'scale' => $schema->number()->min(0.1)->max(10)->description('How much to make: 0.5 halves it, 2 doubles it.'),
                     'note' => $schema->string()->description('A note for the day: "Use up the rice".'),
-                    'prep_done' => $schema->array()->items($schema->string())->description('The recipe\'s own ahead-of-time tasks (do_ahead in get-meal-plan) the cook has done, as written.'),
+                    'prep_done' => $schema->array()->items($schema->string())->description('The recipes\' own ahead-of-time tasks (do_ahead in get-meal-plan) the cook has done, as written.'),
                 ]))
                 ->description('Entries to add, or to change when they have an entry_id.'),
             'remove' => $schema->array()

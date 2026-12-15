@@ -26,7 +26,7 @@ beforeEach(function () {
  */
 function curry(): Recipe
 {
-    $recipe = Recipe::factory()->create(['name' => 'Coconut curry', 'prep_ahead' => [['task' => 'Marinate the chicken', 'days_before' => 0]]]);
+    $recipe = Recipe::factory()->create(['name' => 'Coconut curry', 'hands_on_minutes' => 20, 'total_minutes' => 45, 'prep_ahead' => [['task' => 'Marinate the chicken', 'days_before' => 0]]]);
     $recipe->ingredients()->create(['name' => 'Chicken thighs', 'quantity' => '2 lb', 'sort' => 0]);
     $recipe->ingredients()->create(['name' => 'Limes', 'quantity' => '2', 'sort' => 1]);
     $recipe->variants()->create(['name' => 'Mild']);
@@ -61,12 +61,17 @@ it('gives the days with what\'s planned and what\'s open, the prep and what to b
                 ->where('meal', 'dinner')
                 ->where('name', 'Coconut curry')
                 ->where('recipe_id', $entry->recipe_id)
+                ->where('saved_meal_id', null)
+                ->where('parts', null)
                 ->where('variant', 'Mild')
                 ->where('scale', 2)
+                ->where('hands_on_minutes', 20)
+                ->where('total_minutes', 45)
                 ->where('note', null)
                 ->where('made', false)
                 ->where('readiness', 'quick_shop')
-                ->where('missing', 'Limes'))
+                ->where('missing', 'Limes')
+                ->where('store_cost', ['about' => null, 'no_price_for' => ['Limes']]))
             ->where('days.3.open', ['breakfast', 'dinner'])
             ->where('days.3.lunch.0.entry_id', $leftovers->id)
             ->where('days.3.lunch.0.name', 'Leftover curry')
@@ -181,7 +186,7 @@ it('saves nothing when part of a plan can\'t be saved', function (Closure $argum
     ],
     'neither a recipe nor a name' => [
         fn (MealPlanEntry $entry) => ['meals' => [['date' => '2026-12-10', 'meal' => 'dinner']]],
-        'Each new meal needs a recipe_id, or a name',
+        'Each new meal needs a saved_meal_id, a recipe_id, or a name',
     ],
     'a variant the recipe hasn\'t got' => [
         fn (MealPlanEntry $entry) => ['meals' => [['entry_id' => $entry->id, 'date' => '2026-12-12', 'variant' => 'Hot']]],

@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
 /**
  * Turns a recipe an assistant sent (over the MCP server) into a draft to save, checked against
  * the kitchen: names that match the catalog or the kitchen's equipment (ignoring case, singular
- * or plural) take their spelling, servings that aren't a positive number are dropped, empty
+ * or plural) take their spelling, servings and times that aren't a positive number are dropped, empty
  * lines are skipped, substitutes for an ingredient the recipe doesn't have are dropped, and what's
  * done ahead is kept as a task and a number of days before.
  */
@@ -87,7 +87,17 @@ class PrepareRecipeDraft
                 ->filter()
                 ->values()
                 ->all(),
+            handsOnMinutes: $this->minutes($recipe['hands_on_minutes'] ?? null),
+            totalMinutes: $this->minutes($recipe['total_minutes'] ?? null),
         );
+    }
+
+    /**
+     * A time in whole minutes; null when it isn't a positive number.
+     */
+    private function minutes(mixed $value): ?int
+    {
+        return is_numeric($value) && $value >= 1 ? min((int) $value, Recipe::MAX_MINUTES) : null;
     }
 
     /**

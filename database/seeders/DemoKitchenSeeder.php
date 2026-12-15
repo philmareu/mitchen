@@ -3,7 +3,10 @@
 namespace Database\Seeders;
 
 use App\Actions\AddRecipe;
+use App\Actions\LogMeal;
 use App\Actions\PlanMeal;
+use App\Actions\SaveMeal;
+use App\Actions\UpdateHousehold;
 use App\Actions\UpdateRecipe;
 use App\Enums\Course;
 use App\Enums\Diet;
@@ -13,10 +16,13 @@ use App\Enums\Meal;
 use App\Enums\Protein;
 use App\Enums\Sourcing;
 use App\Enums\StorageLocation as Location;
+use App\Enums\TimeToCook;
 use App\Models\Equipment;
+use App\Models\Household;
 use App\Models\Ingredient;
 use App\Models\Purchase;
 use App\Models\Recipe;
+use App\Models\SavedMeal;
 use App\Models\ShoppingListItem;
 use App\Models\Store;
 use App\Models\User;
@@ -91,7 +97,7 @@ class DemoKitchenSeeder extends Seeder
             ));
         }
 
-        if (Ingredient::query()->exists() || Recipe::query()->exists() || Equipment::query()->exists() || ShoppingListItem::query()->exists() || Store::query()->exists()) {
+        if (Ingredient::query()->exists() || Recipe::query()->exists() || Equipment::query()->exists() || ShoppingListItem::query()->exists() || Store::query()->exists() || SavedMeal::query()->exists() || Household::query()->exists()) {
             throw new RuntimeException('This kitchen already has something in it, and the demo only loads into an empty one. `php artisan migrate:fresh --seed` deletes everything here and loads the demo again.');
         }
     }
@@ -160,30 +166,79 @@ class DemoKitchenSeeder extends Seeder
         ShoppingListItem::firstOrCreate(['name' => 'Lemons'], ['quantity' => '3', 'category' => Category::Produce]);
         ShoppingListItem::firstOrCreate(['name' => 'Paper towels']);
 
-        $this->purchaseHistory();
         $this->equipment();
         $this->leadTimes();
         $this->recipes();
+        $this->meals();
+        // After the recipes and meals, so what was bought for them is linked to their ingredients.
+        $this->purchaseHistory();
         $this->mealPlan();
+        $this->household();
     }
 
     /**
-     * A week's outline with gaps in it: a few dinners, one breakfast and a lunch of leftovers.
-     * The curry's chicken and the stew's beef are in the freezer, the tacos want a batch of
-     * pickled onions made days ahead, and the stew has a task of its own, so there's prep to do.
+     * The meals this household has again and again: groups of recipes and plain ingredients,
+     * four in the rotation (one never had, the others had a while ago) and one resting.
+     */
+    private function meals(): void
+    {
+        $save = app(SaveMeal::class);
+        $recipe = fn (string $name): Recipe => Recipe::query()->where('name', $name)->firstOrFail();
+
+        $save->fromRecipe($recipe('Coconut chicken curry'));
+
+        // [name, usually for, in the rotation?, [[recipe, variant, optional?]], [[ingredient, quantity, optional?]], had days ago]
+        $meals = [
+            ['Stew night', Meal::Dinner, true, [['Grandma\'s beef stew', null, false]], [['Crusty bread', '1 loaf', true]], 16],
+            ['Breakfast for dinner', Meal::Dinner, true, [['Breakfast for dinner', null, false]], [['Bacon', '8 slices', false], ['Potatoes', null, true]], 12],
+            ['Taco night', Meal::Dinner, true, [['Black bean tacos', null, false], ['Fresh salsa', 'Kid friendly', false]], [['Tortilla chips', '1 bag', true]], 8],
+            ['Pancake breakfast', Meal::Breakfast, false, [['Buttermilk pancakes', 'Blueberry', false]], [['Maple syrup', null, false]], null],
+        ];
+
+        foreach ($meals as [$name, $usuallyFor, $inRotation, $recipes, $ingredients, $hadDaysAgo]) {
+            $meal = $save->handle(
+                null,
+                ['name' => $name, 'meal' => $usuallyFor, 'in_rotation' => $inRotation],
+                array_map(fn (array $part): array => ['recipe' => $recipe($part[0]), 'variant' => $part[1], 'is_optional' => $part[2]], $recipes),
+                array_map(fn (array $line): array => ['name' => $line[0], 'quantity' => $line[1], 'is_optional' => $line[2]], $ingredients),
+            );
+
+            if ($hadDaysAgo !== null) {
+                app(LogMeal::class)->handle($meal, today()->subDays($hadDaysAgo));
+            }
+        }
+    }
+
+    /**
+     * A week's outline with gaps in it: a few dinners from the rotation, one breakfast and a
+     * lunch of leftovers. The curry's chicken and the stew's beef are in the freezer, taco
+     * night wants a batch of pickled onions made days ahead, and the stew has a task of its
+     * own, so there's prep to do.
      */
     private function mealPlan(): void
     {
         $plan = app(PlanMeal::class);
         $recipe = fn (string $name): Recipe => Recipe::query()->where('name', $name)->firstOrFail();
+        $meal = fn (string $name): SavedMeal => SavedMeal::query()->where('name', $name)->firstOrFail();
 
-        $plan->handle(today(), Meal::Dinner, $recipe('Breakfast for dinner'));
+        $plan->handle(today(), Meal::Dinner, $meal('Breakfast for dinner'));
         $plan->handle(today()->addDay(), Meal::Breakfast, $recipe('Buttermilk pancakes'), 'Blueberry');
-        $plan->handle(today()->addDay(), Meal::Dinner, $recipe('Coconut chicken curry'));
+        $plan->handle(today()->addDay(), Meal::Dinner, $meal('Coconut chicken curry'));
         $plan->handle(today()->addDays(2), Meal::Lunch, 'Leftover curry');
-        $plan->handle(today()->addDays(3), Meal::Dinner, $recipe('Grandma\'s beef stew'));
-        $plan->handle(today()->addDays(5), Meal::Dinner, $recipe('Black bean tacos'), note: 'Taco night');
-        $plan->handle(today()->addDays(5), Meal::Dinner, $recipe('Fresh salsa'), 'Kid friendly');
+        $plan->handle(today()->addDays(3), Meal::Dinner, $meal('Stew night'));
+        $plan->handle(today()->addDays(5), Meal::Dinner, $meal('Taco night'));
+    }
+
+    /**
+     * Who eats here, and a week with not much time.
+     */
+    private function household(): void
+    {
+        app(UpdateHousehold::class)->handle([
+            'notes' => "Three of us: two adults and a seven-year-old.\nHe won't eat mushrooms and has just come round to beans.\nWe cook from scratch most nights. Fridays are usually pizza.",
+            'week_time' => TimeToCook::Busy,
+            'week_note' => 'Out on Thursday.',
+        ]);
     }
 
     /**
@@ -245,6 +300,7 @@ class DemoKitchenSeeder extends Seeder
                 name: 'Breakfast for dinner',
                 cuisine: 'American', course: Course::Breakfast, protein: Protein::Eggs, diets: [Diet::Vegetarian], tags: ['Weeknight'],
                 servings: 3,
+                handsOnMinutes: 10, totalMinutes: 10,
                 ingredients: [
                     new RecipeLine('Eggs', '6'),
                     new RecipeLine('Milk', '2 tbsp'),
@@ -264,6 +320,7 @@ class DemoKitchenSeeder extends Seeder
                 cuisine: 'Mexican', course: Course::Bread, diets: [Diet::Vegan, Diet::GlutenFree, Diet::DairyFree],
                 source: 'Back of the masa bag',
                 servings: 16,
+                handsOnMinutes: 30, totalMinutes: 45,
                 ingredients: [
                     new RecipeLine('Masa harina', '2 cups', category: Category::Baking),
                     new RecipeLine('Water', '1½ cups', 'warm', category: Category::Other),
@@ -281,6 +338,7 @@ class DemoKitchenSeeder extends Seeder
                 cuisine: 'American', course: Course::Main, protein: Protein::Beef, diets: [Diet::DairyFree], tags: ['Freezes well'],
                 source: 'Grandma\'s card',
                 servings: 6,
+                handsOnMinutes: 25, totalMinutes: 505,
                 ingredients: [
                     new RecipeLine('Beef chuck', '2 lb', 'in 1 inch cubes', category: Category::MeatAndSeafood),
                     new RecipeLine('All-purpose flour', '2 tbsp'),
@@ -304,6 +362,7 @@ class DemoKitchenSeeder extends Seeder
                 name: 'Coconut chicken curry',
                 cuisine: 'Thai', course: Course::Main, protein: Protein::Chicken, diets: [Diet::GlutenFree, Diet::DairyFree], tags: ['Weeknight'],
                 servings: 4,
+                handsOnMinutes: 15, totalMinutes: 40,
                 ingredients: [
                     new RecipeLine('Chicken thighs', '2 lb', 'cut up'),
                     new RecipeLine('Coconut milk', '1 can'),
@@ -323,6 +382,7 @@ class DemoKitchenSeeder extends Seeder
                 cuisine: 'American', course: Course::Breakfast, diets: [Diet::Vegetarian],
                 source: 'Mom\'s card',
                 servings: 4,
+                handsOnMinutes: 20, totalMinutes: 30,
                 ingredients: [
                     new RecipeLine('All-purpose flour', '1½ cups'),
                     new RecipeLine('Sugar', '2 tbsp', category: Category::Baking),
@@ -349,6 +409,7 @@ class DemoKitchenSeeder extends Seeder
                 name: 'Fresh salsa',
                 cuisine: 'Mexican', course: Course::Sauce, diets: [Diet::Vegan, Diet::GlutenFree, Diet::DairyFree],
                 servings: 6,
+                handsOnMinutes: 15, totalMinutes: 15,
                 ingredients: [
                     new RecipeLine('Tomatoes', '4', 'diced', category: Category::Produce),
                     new RecipeLine('Yellow onions', '½', 'finely diced'),
@@ -370,6 +431,7 @@ class DemoKitchenSeeder extends Seeder
                 name: 'Black bean tacos',
                 cuisine: 'Mexican', course: Course::Main, protein: Protein::Beans, diets: [Diet::Vegetarian], tags: ['Weeknight'],
                 servings: 4,
+                handsOnMinutes: 20, totalMinutes: 20,
                 ingredients: [
                     new RecipeLine('Black beans', '1 can', 'drained', category: Category::CannedAndJarred),
                     new RecipeLine('Ground cumin', '1 tsp'),
@@ -413,6 +475,7 @@ class DemoKitchenSeeder extends Seeder
             course: Course::Sauce,
             diets: [Diet::Vegan, Diet::GlutenFree, Diet::DairyFree],
             servings: 1,
+            handsOnMinutes: 10, totalMinutes: 15,
             ingredients: [
                 new RecipeLine('Red onion', '1 large', 'thinly sliced', category: Category::Produce),
                 new RecipeLine('Apple cider vinegar', $vinegar, category: Category::OilsAndCondiments),
@@ -463,7 +526,9 @@ class DemoKitchenSeeder extends Seeder
     }
 
     /**
-     * A few past shops at two stores, so prices show on the shopping list and ingredients.
+     * A few past shops at two stores, so prices show on the shopping list and ingredients, and
+     * the recipes and meals can say about what their missing ingredients cost. Some things were
+     * never bought with a price (masa harina, jalapeños), so an estimate names them instead.
      */
     private function purchaseHistory(): void
     {
@@ -477,6 +542,7 @@ class DemoKitchenSeeder extends Seeder
         // [store, days ago, [[name, quantity, price]]]
         $shops = [
             [$costco, 38, [['Jasmine rice', '10 lb', 18.99], ['Butter', '8 sticks', 9.49], ['Olive oil', '2 l', 21.99], ['Chicken thighs', '4.2 lb', 14.66]]],
+            [$traderJoes, 24, [['Black beans', '2 cans', 1.98], ['Corn tortillas', '12', 2.49], ['Limes', '4', 1.96], ['Tomatoes', '2 lb', 3.98], ['Yellow onions', '3 lb', 2.99], ['Carrots', '2 lb', 1.99], ['Potatoes', '5 lb', 4.49], ['Bacon', '12 oz', 5.99], ['Beef broth', '1 quart', 2.99], ['Sugar', '4 lb', 3.29]]],
             [$traderJoes, 17, [['Peanut butter', '1 jar', 3.49], ['Milk', '1 gallon', 4.29], ['Eggs', '12', 3.99], ['Coconut milk', '2 cans', 3.58], ['Gochujang', '1 jar', 4.49]]],
             [$traderJoes, 5, [['Milk', '1 gallon', 4.49], ['Eggs', '12', 4.29], ['Garlic', '3 heads', 1.99], ['Fresh basil', 'a bunch', 2.49]]],
         ];

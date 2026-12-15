@@ -19,7 +19,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-#[Description('The cook\'s recipes by how close the kitchen is to making them, closest first: ready (everything\'s here), quick_shop (up to 3 things from any store), big_shop, plan_ahead (something hard to find, out of season or homemade) or needs_equipment. Each says what\'s missing, what of that isn\'t on the shopping list yet (to_buy), the variant that gets closest when that isn\'t the recipe as written (made_as), and when it was last made. Within a group, never made and longest ago come first. Each also has its cuisine, course, main protein, diets and tags; filter by any of them ("something Italian I can make tonight": cuisine Italian, readiness ready). cuisines and tags list every one in use, for spelling new recipes the same way.')]
+#[Description('The cook\'s recipes by how close the kitchen is to making them, closest first: ready (everything\'s here), quick_shop (up to 3 things from any store), big_shop, plan_ahead (something hard to find, out of season or homemade) or needs_equipment. Each says what\'s missing, what of that isn\'t on the shopping list yet (to_buy), the variant that gets closest when that isn\'t the recipe as written (made_as), about what the missing ingredients come to at the store (store_cost: about, in dollars, going by what each cost the last time it was bought and counting whole packs, and no_price_for, the ones never bought with a price; null when there\'s nothing to buy; it\'s a rough figure, so say "about"), and when it was last made. Within a group, never made and longest ago come first. Each also has its cuisine, course, main protein, diets and tags, and how long it keeps the cook busy (hands_on_minutes) and takes from start to table (total_minutes) when the recipe says; filter by any of them ("something Italian I can make tonight": cuisine Italian, readiness ready; "something quick": hands_on_within 30). cuisines and tags list every one in use, for spelling new recipes the same way.')]
 #[IsReadOnly]
 class WhatToCook extends Tool
 {
@@ -39,6 +39,7 @@ class WhatToCook extends Tool
             'diets' => ['nullable', 'array'],
             'diets.*' => [Rule::enum(Diet::class)],
             'tag' => ['nullable', 'string', 'max:50'],
+            'hands_on_within' => ['nullable', 'integer', 'min:1', 'max:'.Recipe::MAX_MINUTES],
         ]);
 
         $wanted = array_map(fn (string $value): Readiness => Readiness::from($value), $validated['readiness'] ?? []);
@@ -49,8 +50,10 @@ class WhatToCook extends Tool
             ->when(filled($validated['protein'] ?? null), fn ($query) => $query->whereProtein(...array_map(Protein::from(...), $validated['protein'])))
             ->when(filled($validated['diets'] ?? null), fn ($query) => $query->whereDiet(...array_map(Diet::from(...), $validated['diets'])))
             ->when(filled($validated['tag'] ?? null), fn ($query) => $query->whereTag($validated['tag']))
+            ->when(filled($validated['hands_on_within'] ?? null), fn ($query) => $query->handsOnWithin((int) $validated['hands_on_within']))
             ->with([
                 ...Recipe::KITCHEN,
+                ...Recipe::PRICES,
                 'ingredients.ingredient.shoppingListItems',
                 'variants.ingredients.ingredient.shoppingListItems',
             ])
@@ -89,10 +92,13 @@ class WhatToCook extends Tool
             'protein' => $recipe->protein?->value,
             'diets' => $recipe->diets ?? [],
             'tags' => $recipe->tags ?? [],
+            'hands_on_minutes' => $recipe->hands_on_minutes,
+            'total_minutes' => $recipe->total_minutes,
             'readiness' => $shortfall->readiness()->value,
             'made_as' => $shortfall->variant?->name,
             'missing' => $shortfall->describe() ?: null,
             'to_buy' => $shortfall->toBuy()->map(fn (RecipeIngredient $line): string => $line->name)->values()->all(),
+            'store_cost' => $shortfall->storeCost()->toArray(),
             'last_made' => $lastMade,
         ];
     }
@@ -121,6 +127,9 @@ class WhatToCook extends Tool
                 ->description('Only recipes that meet all of these.'),
             'tag' => $schema->string()
                 ->description('Only recipes with this tag ("weeknight").'),
+            'hands_on_within' => $schema->integer()
+                ->min(1)
+                ->description('Only recipes that keep the cook busy this many minutes or less (30 for a busy night). Recipes that don\'t say how long they take are left out, so mention there may be more.'),
         ];
     }
 }

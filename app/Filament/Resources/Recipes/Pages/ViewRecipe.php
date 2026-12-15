@@ -4,17 +4,17 @@ namespace App\Filament\Resources\Recipes\Pages;
 
 use App\Actions\AddToShoppingList;
 use App\Actions\PlanMeal;
+use App\Actions\SaveMeal;
 use App\Enums\Availability;
 use App\Enums\Meal;
 use App\Filament\Pages\MealPlan;
 use App\Filament\Resources\Recipes\RecipeResource;
 use App\Filament\Resources\Recipes\RelationManagers\CookLogsRelationManager;
-use App\Models\MealPlanEntry;
+use App\Filament\Resources\SavedMeals\SavedMealResource;
 use App\Models\Recipe;
 use App\Models\RecipeIngredient;
 use App\Models\RecipeVariant;
-use App\Support\PrepPlan;
-use App\Support\PrepTask;
+use App\Models\SavedMeal;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -119,6 +119,7 @@ class ViewRecipe extends ViewRecord
             $this->scaleAction(),
             $this->addToShoppingListAction(),
             $this->planAction(),
+            $this->addToRotationAction(),
             $this->madeItAction(),
             EditAction::make()
                 ->badge(fn (): ?int => $this->record->waitingNotes()->count() ?: null)
@@ -176,17 +177,31 @@ class ViewRecipe extends ViewRecord
                     $data['note'] ?? null,
                 );
 
-                $ahead = PrepPlan::forEntry($entry->load(MealPlanEntry::KITCHEN));
+                MealPlan::plannedNotification($entry)->send();
+            });
+    }
+
+    /**
+     * A recipe that's a meal by itself joins the rotation as a saved meal of that one recipe,
+     * made the way the page shows it.
+     */
+    private function addToRotationAction(): Action
+    {
+        return Action::make('addToRotation')
+            ->label('Add to rotation')
+            ->icon(Heroicon::OutlinedArrowPath)
+            ->color('gray')
+            ->visible(fn (): bool => SavedMeal::query()->onlyOf($this->record->id)->doesntExist())
+            ->action(function (SaveMeal $save): void {
+                $meal = $save->fromRecipe($this->record, $this->variant());
 
                 Notification::make()
-                    ->title(e('Planned for '.$entry->slot()))
-                    ->body(e($ahead->isEmpty()
-                        ? 'Nothing to do ahead.'
-                        : 'Ahead: '.$ahead->map(fn (PrepTask $task): string => $task->task.' ('.mb_strtolower(MealPlan::dayLabel($task->on())).')')->join('; ').'.'))
+                    ->title(e($meal->name.' is in your rotation'))
+                    ->body('It\'s one of your meals now: it comes up first when you plan, and you can add what goes with it.')
                     ->actions([
                         Action::make('open')
-                            ->label('Open the meal plan')
-                            ->url(MealPlan::getUrl()),
+                            ->label('Open your meals')
+                            ->url(SavedMealResource::getUrl()),
                     ])
                     ->success()
                     ->send();

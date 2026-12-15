@@ -6,6 +6,7 @@ use App\Enums\Diet;
 use App\Enums\IngredientCategory;
 use App\Models\Equipment;
 use App\Models\Ingredient;
+use App\Models\Recipe;
 
 it('tidies a recipe, taking catalog and equipment spellings', function () {
     Ingredient::factory()->create(['name' => 'Kosher salt']);
@@ -94,4 +95,17 @@ it('keeps what\'s done ahead as a task and a number of days, dropping what isn\'
         ['task' => 'Start the slow cooker', 'days_before' => 0],
         ['task' => 'Dry age the beef', 'days_before' => 60],
     ])->and($draft->attributes()['prep_ahead'])->toBe($draft->prepAhead);
+});
+
+it('keeps how long a recipe takes, dropping a time that isn\'t a positive number', function () {
+    $prepare = app(PrepareRecipeDraft::class);
+
+    expect($prepare->handle(sentRecipe(['hands_on_minutes' => 25, 'total_minutes' => '70'])))
+        ->handsOnMinutes->toBe(25)
+        ->totalMinutes->toBe(70)
+        ->and($prepare->handle(sentRecipe(['hands_on_minutes' => 0, 'total_minutes' => 'an hour'])))
+        ->handsOnMinutes->toBeNull()
+        ->totalMinutes->toBeNull()
+        ->and($prepare->handle(sentRecipe(['total_minutes' => 999_999]))->attributes())
+        ->toMatchArray(['hands_on_minutes' => null, 'total_minutes' => Recipe::MAX_MINUTES]);
 });

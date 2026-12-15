@@ -39,6 +39,8 @@ trait TakesRecipes
             'tags' => ['nullable', 'array', 'max:10'],
             'tags.*' => ['string', 'max:50'],
             'servings' => ['nullable', 'integer', 'min:1', 'max:999'],
+            'hands_on_minutes' => ['nullable', 'integer', 'min:1', 'max:'.Recipe::MAX_MINUTES],
+            'total_minutes' => ['nullable', 'integer', 'min:1', 'max:'.Recipe::MAX_MINUTES],
             'ingredients' => ['nullable', 'array', 'max:100'],
             'ingredients.*.name' => ['required', 'string', 'max:255'],
             'ingredients.*.quantity' => ['nullable', 'string', 'max:100'],
@@ -127,6 +129,12 @@ trait TakesRecipes
             'servings' => $schema->integer()
                 ->min(1)
                 ->description('How many it serves or makes ("makes 2 dozen" is 24). Leave out when it doesn\'t say.'),
+            'hands_on_minutes' => $schema->integer()
+                ->min(1)
+                ->description('How long it keeps the cook busy, in minutes: the card\'s prep or active time. When the card doesn\'t say, give your estimate from the steps and tell the cook it\'s one.'),
+            'total_minutes' => $schema->integer()
+                ->min(1)
+                ->description('How long from starting to the table, in minutes, with simmering, baking, resting or a slow cooker\'s hours counted. Not the days ahead: those go in prep_ahead.'),
             'ingredients' => $schema->array()
                 ->items($schema->object([
                     'quantity' => $quantity(),

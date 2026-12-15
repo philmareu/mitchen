@@ -91,6 +91,14 @@ class RecipeBuilder extends Builder
     }
 
     /**
+     * Recipes that keep the cook busy no longer than this. One that doesn't say how long is left out.
+     */
+    public function handsOnWithin(int $minutes): static
+    {
+        return $this->whereNotNull('hands_on_minutes')->where('hands_on_minutes', '<=', $minutes);
+    }
+
+    /**
      * Recipes the kitchen has everything for, made as written or as a variant.
      */
     public function readyToCook(): static

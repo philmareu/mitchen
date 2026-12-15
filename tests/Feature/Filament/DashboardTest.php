@@ -159,10 +159,18 @@ it('suggests what to cook: ready first, then a quick shop, then planning ahead',
     $lastWeek->cookLogs()->create(['cooked_on' => today()->subWeek()]);
     $eggs->cookLogs()->create(['cooked_on' => today()->subMonth()]);
 
+    paid('Chives', '1 bunch', 1.99);
+    $omelet->update(['hands_on_minutes' => 10]);
+
     livewire(WhatToCook::class)
         ->assertCanSeeTableRecords([$eggs, $lastWeek, $omelet, $tacos], inOrder: true)
         ->assertCanNotSeeTableRecords([$stew, $waffles])
         ->assertTableColumnHasDescription('ready', 'Pickled red onions (homemade, about 3 days)', $tacos)
+        ->assertTableColumnStateSet('time', '10 min hands-on', $omelet)
+        ->assertTableColumnStateSet('cost', 'About $2', $omelet)
+        ->assertTableColumnStateSet('cost', null, $eggs)
+        // Nothing to buy for the tacos: the cook makes the pickled onions.
+        ->assertTableColumnStateSet('cost', null, $tacos)
         ->assertTableActionHidden('addToShoppingList', $eggs)
         ->assertTableActionHidden('addToShoppingList', $tacos)
         ->callTableAction('addToShoppingList', $omelet)
