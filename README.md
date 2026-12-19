@@ -10,7 +10,7 @@ Your recipes live alongside it, so each one shows what's on hand, what's missing
 
 You run Mitchen yourself, and your kitchen is stored only on your server. It makes no AI calls and needs no API key. Built with [Laravel](https://laravel.com) and [Filament](https://filamentphp.com).
 
-![The dashboard: what to cook, the restock list and what to use soon](docs/screenshots/dashboard.png)
+![The dashboard: your rotation of regular meals, with what each takes, how long and about what it costs at the store](docs/screenshots/dashboard.png)
 
 | Inventory | Shopping list |
 |---|---|
@@ -18,7 +18,11 @@ You run Mitchen yourself, and your kitchen is stored only on your server. It mak
 
 | Recipes | A recipe |
 |---|---|
-| ![Recipes sorted by how close you are to making them](docs/screenshots/recipes.png) | ![A recipe with what's in the kitchen for each ingredient, and a substitute on hand](docs/screenshots/recipe.png) |
+| ![Recipes by how close you are to making them, with how long each takes](docs/screenshots/recipes.png) | ![A recipe with what's in the kitchen for each ingredient, and a substitute on hand](docs/screenshots/recipe.png) |
+
+| Meal plan | Household |
+|---|---|
+| ![The week's meals, planned or still open, with what to do ahead next to each day](docs/screenshots/meal-plan.png) | ![The household page: who eats here, and how this week is for money and time](docs/screenshots/household.png) |
 
 ## Project status and support
 
@@ -47,7 +51,7 @@ Mitchen is a personal project. I built it for my own kitchen, I use it every day
 - **Homemade staples.** Some things you make rather than buy: pickled onions, salsa, mustard, tortillas. Mark an ingredient as homemade and point it at its recipe (or at one variant of it: hot and mild salsa are two jars from one recipe). It's kept in the inventory like any other staple, but when it runs low the restock list says *make*, not *buy*: it shows whether you have what a batch takes, opens the recipe, plans a batch, and never puts it on the shopping list for you. Press *Made it* on the recipe and the batch goes into the inventory: how much it made, where, and the day it's ready when it has to sit first.
 - **Meals and a rotation.** A meal is what you actually have for dinner: a named group of recipes and plain ingredients, kept apart from the recipe list. *Spaghetti night* is the sauce recipe, the meatball recipe and a pound of spaghetti; *Breakfast for dinner* is bacon, eggs, toast and maybe potatoes, with no recipe at all. The ones in your rotation are your regulars, listed on the dashboard with the one you had longest ago first, what each is missing, and buttons to plan it, mark it as had or put what it needs on the shopping list. Rest a meal by switching it out of the rotation, and add a recipe that's a dinner by itself with one click from its page.
 - **Meal plan.** A week at a glance: every day has its breakfast, lunch and dinner, either planned or plainly open. It's an outline, not a schedule: plan one of your meals or a recipe (as one of its variants, halved or doubled), just write `Leftovers` or `Out for pizza`, or leave a meal open and wing it. Each planned meal says how close you are to making it, and everything the week is missing goes on the shopping list in one go, adding up what two recipes both need. *Made it* on a planned meal logs a cook for each of its recipes.
-- **How long it takes and what it costs.** A recipe says how long it keeps you busy and how long from starting to the table (`25 min hands-on · 8 hr 25 min total`); a meal adds up its recipes. Next to what's missing is about what that comes to at the store, going by what you paid for each thing last time and counting whole packs: `About $12, plus Cilantro` when the cilantro has never been bought with a price. The meal plan adds it up for the week, counting an ingredient two meals share once. It's a rough figure for deciding, not a budget.
+- **How long it takes and what it costs.** A recipe says how long it keeps you busy and how long from starting to the table (`25 min hands-on · 8 hr 25 min total`); a meal adds up its recipes. Sort the recipe list by time, or filter it down to what's quick (30 minutes hands-on or less). Next to what's missing is about what that comes to at the store, going by what you paid for each thing last time and counting whole packs: `About $12, plus Cilantro` when the cilantro has never been bought with a price. The meal plan adds it up for the week, counting an ingredient two meals share once. It's a rough figure for deciding, not a budget.
 - **Your household and this week.** One page holds who you cook for and what they like, in your own words, and how this week is: money (*keep it cheap*, *the usual*, *room to splurge*), time (*keep it quick*, *the usual*, *time for a project*) and a note. Mitchen's own lists don't re-sort on it. Claude reads it before it suggests what to cook or plans a week, asks whether it still holds once it's more than a week old, and adds to the notes when you tell it something ("she's off mushrooms").
 - **Prep, on the day to do it.** Picking a meal shows the work it needs. Next to each day is what to do that day for the meals coming up: take the chicken out of the freezer the day before (a turkey three days before, if you say so), buy the avocados early enough to ripen, make the pickled onions that take three days (or plan that batch as its own entry, which takes the task's place), and whatever the recipe itself says to start ahead (brine the chops the night before, get the slow cooker going that morning). Tick one off and the kitchen follows: the chicken moves to the fridge. Anything that can't be ready in time is flagged.
 - **Scale a recipe.** Halve or double it, and the amounts Mitchen can read are scaled (`1½ cups` becomes `¾ cup`); `a pinch` stays a pinch.
@@ -111,7 +115,7 @@ To add a login for someone else later, run `php artisan make:filament-user`. Eve
 
 ## Connecting Claude
 
-Mitchen serves an MCP server at `/mcp`. Its tools read the kitchen (what's on hand, the restock and use-soon lists, the shopping list, recipes by how close you are to making them with how long each takes and about what it costs, your meals and rotation, equipment, the meal plan with its prep, and your household's notes and how this week is) and update it (planned meals, meals had, bought, used up, how much is left, the shopping list, how much of a staple to keep, new recipes and meals, the cook log, revisions from your notes, previewed before they're saved, the household's notes and the week's setting, and equipment you forgot to list, so recipes that need it count it as there), using the same actions as the app. Claude does the understanding on its side: Mitchen has no API key and makes no AI calls of its own.
+Mitchen serves an MCP server at `/mcp`. Its tools read the kitchen (what's on hand, the restock and use-soon lists, the shopping list, recipes by how close you are to making them with how long each takes and about what it costs, your meals and rotation, equipment, the meal plan with its prep, and your household's notes and how this week is) and update it (planned meals, meals had, bought, used up, how much is left, the shopping list, how much of a staple to keep and which ones you make yourself, new recipes and meals, the cook log and the batch a homemade staple's recipe made, revisions from your notes, previewed before they're saved, the household's notes and the week's setting, and equipment you forgot to list, so recipes that need it count it as there), using the same actions as the app. Claude does the understanding on its side: Mitchen has no API key and makes no AI calls of its own.
 
 The shopping list comes with a link into each store's online shop for everything on it, so a Claude that can use your browser can fill the cart there and read it back to you. Checking out stays with you.
 
@@ -138,7 +142,7 @@ Then run `/mcp` in Claude Code to sign in.
 MCP_REDIRECT_DOMAINS=https://claude.ai,http://localhost,https://assistant.example
 ```
 
-An approved client can do everything the tools do: read the whole kitchen and change it. [Security](#security) says how long a connection lasts and how to cut one off.
+An approved client can do everything the tools do: read the whole kitchen, the notes about your household included, and change it. [Security](#security) says how long a connection lasts and how to cut one off.
 
 ## Run it on a server
 
@@ -184,7 +188,7 @@ APP_TIMEZONE=America/Chicago
 
 - `APP_ENV=production` and `APP_DEBUG=false` belong on any server other people can reach. Debug mode shows the details of every error to whoever caused it, and production is what keeps the demo and its public password from being loaded.
 - `APP_URL` is the address you open Mitchen at. When it starts with `https://`, Mitchen's session cookie is only ever sent over HTTPS.
-- `APP_TIMEZONE` decides what "today" is for use-by dates, what's ripening, what's in season and the cook log. Without it, today follows UTC.
+- `APP_TIMEZONE` decides what "today" is for use-by dates, what's ripening, what's in season, the meal plan with its prep and the cook log. Without it, today follows UTC.
 
 SQLite needs no database settings. For MySQL, create an empty database and replace the `DB_CONNECTION=sqlite` line:
 
@@ -350,11 +354,11 @@ There is no front-end build step. Composer publishes Filament's assets, and Mitc
 
 Where things live:
 
-- `app/Actions/` holds what Mitchen does: restocking, using things up, the shopping list, putting a shop away, saving and revising recipes. The forms and the MCP tools both call these.
-- `app/Support/` holds the helpers with no side effects: `QuantityParser.php` and `Quantity.php` (what `half a jar` means), `Names.php` (matching `Lime` to `Limes`), and the drafts a recipe passes through on its way in.
-- `app/Models/` and `app/Models/Builders/` hold the kitchen and its queries: what needs restocking, what to use soon, how close each recipe is.
+- `app/Actions/` holds what Mitchen does: restocking, using things up, the shopping list, putting a shop or a homemade batch away, saving and revising recipes, planning meals and ticking off their prep, saving meals and marking them as had, and the household. The forms and the MCP tools both call these.
+- `app/Support/` holds the helpers with no side effects: `QuantityParser.php` and `Quantity.php` (what `half a jar` means), `Names.php` (matching `Lime` to `Limes`), `RecipeShortfall.php` (what a recipe is missing), `PrepPlan.php` (what to do ahead of each planned meal, and when), `StoreCost.php` (about what the missing ingredients cost), and the drafts a recipe passes through on its way in.
+- `app/Models/` and `app/Models/Builders/` hold the kitchen and its queries: what needs restocking, what to use soon, how close each recipe is, which meal in the rotation was had longest ago.
 - `app/Mcp/` is the MCP server: `Servers/MitchenServer.php` with the instructions every client gets, and one class per tool under `Tools/`.
-- `app/Filament/` is the interface: `Resources` for ingredients, the inventory, the shopping list, purchases, stores, equipment and recipes, and `Widgets` for the dashboard.
+- `app/Filament/` is the interface: `Resources` for ingredients, the inventory, the shopping list, purchases, stores, equipment, recipes and meals, `Pages` for the meal plan and the household, and `Widgets` for the dashboard. The two pages' Blade views are in `resources/views/filament/pages/`.
 - `database/seeders/DemoKitchenSeeder.php` is the demo.
 
 `CLAUDE.md` is written for AI coding agents, and is also the most complete description of the domain rules. [CONTRIBUTING.md](CONTRIBUTING.md) covers what to do before you open a pull request.
