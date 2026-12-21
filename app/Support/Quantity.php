@@ -85,13 +85,14 @@ final readonly class Quantity implements Stringable
     }
 
     /**
-     * Read whatever a person typed: "2 lb", "half a jar", "1½ cups", "low".
+     * Read whatever a person typed: "2 lb", "half a jar", "1½ cups", "low". A bare amount ("2")
+     * is a plain count, or that many of `$countedIn` when it's given.
      *
      * @throws UnreadableQuantity
      */
-    public static function parse(?string $text): self
+    public static function parse(?string $text, ?Unit $countedIn = null): self
     {
-        return (new QuantityParser)->parse($text);
+        return (new QuantityParser)->parse($text, $countedIn);
     }
 
     public function isUnknown(): bool
@@ -107,6 +108,24 @@ final readonly class Quantity implements Stringable
     public function needsRestock(): bool
     {
         return $this->level?->needsRestock() ?? false;
+    }
+
+    /**
+     * An amount of things that are counted one by one: plain ("3") or in what they come in
+     * ("6 cans", "½ jar"), not a weight or a volume.
+     */
+    public function isCount(): bool
+    {
+        return $this->amount !== null && ! $this->unit?->isMeasure();
+    }
+
+    /**
+     * A count with some more or fewer ("6 cans" less one is "5 cans"); taking the last one
+     * leaves it out. Anything that isn't a count stays as it is.
+     */
+    public function stepped(int $by): self
+    {
+        return $this->isCount() ? self::of(max(0.0, $this->amount + $by), $this->unit) : $this;
     }
 
     /**

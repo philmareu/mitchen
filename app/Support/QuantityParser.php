@@ -51,9 +51,12 @@ final class QuantityParser
     private static ?array $levelPhrases = null;
 
     /**
+     * A bare amount ("2", "a couple") is a plain count unless `$countedIn` says what it's a
+     * count of: a row that says "6 cans" reads "2" as two cans. "2 each" stays a plain count.
+     *
      * @throws UnreadableQuantity
      */
-    public function parse(?string $text): Quantity
+    public function parse(?string $text, ?Unit $countedIn = null): Quantity
     {
         $normalized = $this->normalize($text ?? '');
 
@@ -66,7 +69,7 @@ final class QuantityParser
         }
 
         [$amount, $rest] = $this->readAmount($normalized);
-        [$amount, $unit] = $this->readUnit($amount, $rest, $text ?? '');
+        [$amount, $unit] = $this->readUnit($amount, $rest, $text ?? '', $countedIn);
 
         if ($amount > self::MAX_AMOUNT) {
             throw UnreadableQuantity::forText($text ?? '');
@@ -130,7 +133,7 @@ final class QuantityParser
     /**
      * @return array{0: float, 1: Unit|null}
      */
-    private function readUnit(?float $amount, string $rest, string $original): array
+    private function readUnit(?float $amount, string $rest, string $original, ?Unit $countedIn = null): array
     {
         // "2 jars of peanut butter" -> "2 jars"
         $rest = trim((string) preg_replace('/(^|\s)of(\s.*)?$/', '', $rest));
@@ -145,7 +148,7 @@ final class QuantityParser
                 throw UnreadableQuantity::forText($original);
             }
 
-            return [$amount, null];
+            return [$amount, $rest === '' ? $countedIn : null];
         }
 
         $unit = self::unitAliases()[$rest] ?? null;

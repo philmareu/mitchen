@@ -97,3 +97,17 @@ it('rejects text it cannot read', function (string $text, string $message) {
     ['2-3 cans', '"-3 cans" isn\'t a unit'],
     ['9999999 g', 'Couldn\'t read'],
 ]);
+
+it('reads a bare amount as that many of what the row is counted in', function (string $text, string $expected) {
+    expect(Quantity::parse($text, Unit::Can)->format())->toBe($expected);
+})->with([
+    'a number' => ['2', '2 cans'],
+    'a fraction' => ['1 1/2', '1½ cans'],
+    'said in words' => ['a couple', '2 cans'],
+    'a dozen' => ['a dozen', '12 cans'],
+    'another unit stays' => ['3 jars', '3 jars'],
+    'counted each stays a plain count' => ['2 each', '2'],
+    'a level stays a level' => ['low', 'Low'],
+    'none left is out' => ['0', 'Out'],
+    'blank records nothing' => ['', ''],
+]);

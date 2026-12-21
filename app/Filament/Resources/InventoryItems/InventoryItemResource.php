@@ -7,6 +7,7 @@ use App\Enums\StockLevel;
 use App\Enums\StorageLocation;
 use App\Filament\Resources\Ingredients\IngredientResource;
 use App\Filament\Resources\InventoryItems\Pages\ManageInventoryItems;
+use App\Filament\Resources\InventoryItems\Pages\TakeInventory;
 use App\Models\Builders\InventoryItemBuilder;
 use App\Models\InventoryItem;
 use App\Support\Quantity;
@@ -297,6 +298,7 @@ class InventoryItemResource extends Resource
     {
         return [
             'index' => ManageInventoryItems::route('/'),
+            'count' => TakeInventory::route('/count'),
         ];
     }
 }

@@ -77,6 +77,20 @@ class InventoryItem extends Model
     }
 
     /**
+     * What a bare number counts it in when taking inventory ("2" for a row that says "6 cans"
+     * is two cans): its own unit, or with no amount on it (low, out), the unit its ingredient
+     * is stocked up to or restocked at. Null is a plain count.
+     */
+    public function countedIn(): ?Unit
+    {
+        if ($this->quantity->isMeasured()) {
+            return $this->quantity->unit;
+        }
+
+        return $this->ingredient->stock_target->unit ?? $this->ingredient->restock_point->unit;
+    }
+
+    /**
      * @return BelongsTo<Ingredient, $this>
      */
     public function ingredient(): BelongsTo

@@ -108,3 +108,16 @@ it('works out how much it takes to get back to a stock target', function (string
     'no target' => ['', ['low'], null],
     'a level is no target' => ['full', [], null],
 ]);
+
+it('steps something counted by one, and leaves a weight, a volume or a level as it is', function (string $quantity, int $by, string $expected) {
+    expect(Quantity::parse($quantity)->stepped($by)->format())->toBe($expected);
+})->with([
+    'one fewer can' => ['6 cans', -1, '5 cans'],
+    'one more of a plain count' => ['3', 1, '4'],
+    'the last one' => ['1 can', -1, 'Out'],
+    'what\'s left of an open jar' => ['½ jar', -1, 'Out'],
+    'a weight' => ['2 lb', -1, '2 lb'],
+    'a volume' => ['1½ cups', 1, '1½ cups'],
+    'a level' => ['low', 1, 'Low'],
+    'no amount' => ['', 1, ''],
+]);
